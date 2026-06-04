@@ -1,0 +1,47 @@
+const API_BASE = '';
+
+async function get(path) {
+  const res = await fetch(API_BASE + path);
+  if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
+  return res.json();
+}
+
+export const api = {
+  config: () => get('/api/config'),
+  setConfig: (dataDir) => fetch('/api/config', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({data_dir: dataDir}),
+  }).then(r => { if (!r.ok) throw new Error(r.statusText); return r.json(); }),
+  dbs: () => get('/api/dbs'),
+  records: (db, q, offset=0) =>
+    get(`/api/records?db=${encodeURIComponent(db)}&q=${encodeURIComponent(q)}&limit=50&offset=${offset}`),
+  recordInfo: (db, record) => get(`/api/record_info?db=${encodeURIComponent(db)}&record=${encodeURIComponent(record)}`),
+  leadsInfo: (db, record) => get(`/api/leads_info?db=${encodeURIComponent(db)}&record=${encodeURIComponent(record)}`),
+  segment: (db, record, lead, segment) =>
+    get(`/api/segment?db=${encodeURIComponent(db)}&record=${encodeURIComponent(record)}&lead=${encodeURIComponent(lead)}&segment=${segment}`),
+  diagnosis: (db, record) => get(`/api/diagnosis?db=${encodeURIComponent(db)}&record=${encodeURIComponent(record)}`),
+};
+
+export const ANNOTATION_LABELS = {
+  atr: 'Beat Annotations',
+  man: 'Manual Annotations',
+  q1c: 'QRS Onsets',
+  q2c: 'QRS Offsets',
+  pu0: 'P-onset',
+  pu1: 'P-offset',
+  pu: 'P-wave',
+  delineation: 'Delineation',
+  user: 'User Annotations',
+};
+
+export const COLORS = {
+  atr: '#1f77b4', man: '#d62728', q1c: '#2ca02c',
+  q2c: '#ff7f0e', pu0: '#9467bd', pu1: '#8c564b',
+  pu: '#7f7f7f', delineation: '#17becf', user: '#ff6347',
+};
+
+export const SYMBOL_MAP = {
+  '(': 'triangle-left', 'p': 'star', ')': 'triangle-right',
+  'N': 'circle', 't': 'diamond', 'u': 'hexagram', '|': 'x',
+};

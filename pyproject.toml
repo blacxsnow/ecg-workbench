@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.backends._legacy:_Backend"
+
+[project]
+name = "ecg-workbench"
+version = "0.1.0"
+description = "A local ECG visualization and annotation viewer for ECG recordings and associated annotations."
+readme = "README.md"
+license = {file = "LICENSE"}
+requires-python = ">=3.10"
+dependencies = [
+    "flask>=3.0",
+    "waitress>=3.0",
+    "wfdb>=4.0",
+    "numpy>=2.0",
+]
+
+[project.scripts]
+ecg-workbench = "workbench.app:main"
+
+[tool.setuptools.packages.find]
+include = ["workbench*"]

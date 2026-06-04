@@ -1,0 +1,38 @@
+# Local config (persists data_dir choice per clone)
+workbench-config.json
+
+# ECG dataset files (users obtain separately)
+*.dat
+*.hea
+*.xyz
+*.mat
+*.csv
+RECORDS
+RECORDS.txt
+
+# Build artifacts
+__pycache__/
+*.pyc
+node_modules/
+dist/
+.vite/
+
+# Local databases
+*.db
+*.sqlite
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+
+# Per-machine config
+workbench-config.json
+
+# Environment
+.env
+.venv/
+venv/

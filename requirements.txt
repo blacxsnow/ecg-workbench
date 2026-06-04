@@ -1,0 +1,4 @@
+flask>=3.0
+waitress>=3.0
+wfdb>=4.0
+numpy>=2.0
