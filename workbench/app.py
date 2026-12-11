@@ -16,6 +16,17 @@ import numpy as np
 from workbench.config import get_data_dir, SEGMENT_SEC
 from workbench.discover import discover_datasets
 from workbench.flags import flags_path, load_flags, set_flag
+from workbench.review import (
+    filter_queue,
+    load_queue,
+    load_review_status,
+    queue_facets,
+    queue_stats,
+    review_queue_path,
+    review_status_path,
+    set_review_status,
+    status_map,
+)
 
 app = Flask(__name__)
 app.config['JSON_SORT_KEYS'] = False
@@ -155,6 +166,135 @@ def api_flags_export():
     response = jsonify(data)
     response.headers['Content-Disposition'] = 'attachment; filename="workbench_flags.json"'
     return response
+
+
+def _queue_payload():
+    path, rows = load_queue()
+    statuses = status_map()
+    return path, rows, statuses
+
+
+@app.route('/api/review')
+def api_review():
+    path, rows, statuses = _queue_payload()
+    configured = bool(path and path.is_file())
+    if not configured:
+        return jsonify({
+            'configured': False,
+            'queue_path': str(path) if path else '',
+            'status_path': str(review_status_path()),
+            'total': 0,
+            'offset': 0,
+            'limit': 0,
+            'rows': [],
+            'stats': queue_stats([], statuses),
+            'facets': queue_facets([]),
+        })
+
+    raw_priority = (request.args.get('priority') or '').strip().lower()
+    priority = None
+    if raw_priority in {'1', 'true', 'yes'}:
+        priority = True
+    elif raw_priority in {'0', 'false', 'no'}:
+        priority = False
+
+    try:
+        limit = int(request.args.get('limit', 50))
+    except (TypeError, ValueError):
+        limit = 50
+    limit = max(1, min(limit, 500))
+    try:
+        offset = int(request.args.get('offset', 0))
+    except (TypeError, ValueError):
+        offset = 0
+    offset = max(0, offset)
+
+    selected = filter_queue(
+        rows,
+        db=(request.args.get('db') or '').strip(),
+        flag=(request.args.get('flag') or '').strip(),
+        q=request.args.get('q') or '',
+        priority=priority,
+        status=(request.args.get('status') or '').strip(),
+        statuses=statuses,
+    )
+    page = []
+    for row in selected[offset:offset + limit]:
+        state = statuses.get(f"{row['db']}::{row['record']}", '')
+        page.append({
+            **row,
+            'review_status': state,
+            'reviewed': state == 'reviewed',
+            'skipped': state == 'skipped',
+        })
+
+    return jsonify({
+        'configured': True,
+        'queue_path': str(path),
+        'status_path': str(review_status_path()),
+        'total': len(selected),
+        'offset': offset,
+        'limit': limit,
+        'rows': page,
+        'stats': queue_stats(rows, statuses),
+        'facets': queue_facets(rows),
+    })
+
+
+@app.route('/api/review/stats')
+def api_review_stats():
+    path, rows, statuses = _queue_payload()
+    return jsonify({
+        'configured': bool(path and path.is_file()),
+        'queue_path': str(path) if path else '',
+        'status_path': str(review_status_path()),
+        'stats': queue_stats(rows, statuses),
+    })
+
+
+@app.route('/api/review/status', methods=['POST'])
+def api_review_status():
+    body = request.get_json(silent=True) or {}
+    db = str(body.get('db') or '').strip()
+    record = str(body.get('record') or '').strip()
+    status = str(body.get('status') or '').strip()
+    if not db or not record:
+        return jsonify({'error': 'db and record are required'}), 400
+    if status not in {'reviewed', 'skipped', 'pending'}:
+        return jsonify({'error': 'status must be reviewed, skipped or pending'}), 400
+    try:
+        data = set_review_status(db, record, status)
+    except (OSError, ValueError) as exc:
+        return jsonify({'error': str(exc)}), 500
+    entry = (data.get('records') or {}).get(f'{db}::{record}')
+    return jsonify({
+        'db': db,
+        'record': record,
+        'status': status,
+        'updated_at': entry.get('updated_at') if entry else data.get('updated_at'),
+        'status_path': str(review_status_path()),
+    })
+
+
+@app.route('/api/review/export')
+def api_review_export():
+    data = load_review_status()
+    out = io.StringIO()
+    writer = csv.writer(out)
+    writer.writerow(['db', 'record', 'status', 'updated_at'])
+    for entry in sorted((data.get('records') or {}).values(),
+                        key=lambda item: (item.get('db', ''), item.get('record', ''))):
+        writer.writerow([
+            entry.get('db', ''),
+            entry.get('record', ''),
+            entry.get('status', ''),
+            entry.get('updated_at', ''),
+        ])
+    return Response(
+        out.getvalue(),
+        mimetype='text/csv',
+        headers={'Content-Disposition': 'attachment; filename="workbench_review_status.csv"'},
+    )
 
 
 @app.route('/api/dbs')
@@ -301,10 +441,18 @@ def main():
                         help='Bind address (default: 127.0.0.1; use 0.0.0.0 to expose)')
     parser.add_argument('--flags-file', default=None,
                         help='JSON file for record flags (default: ~/.config/ecg-workbench/flags.json)')
+    parser.add_argument('--review-queue', default=None,
+                        help='CSV review queue with db,record columns (or $ECG_REVIEW_QUEUE)')
+    parser.add_argument('--review-status', default=None,
+                        help='JSON file for reviewed/skipped state (or $ECG_REVIEW_STATUS)')
     args = parser.parse_args()
 
     if args.flags_file:
         os.environ['ECG_FLAGS_FILE'] = str(Path(args.flags_file).expanduser())
+    if args.review_queue:
+        os.environ['ECG_REVIEW_QUEUE'] = str(Path(args.review_queue).expanduser())
+    if args.review_status:
+        os.environ['ECG_REVIEW_STATUS'] = str(Path(args.review_status).expanduser())
 
     data_dir = args.data_dir or args.data_dir_opt
     if data_dir:
@@ -314,6 +462,13 @@ def main():
 
     data_dir = get_data_dir()
     print(f'Flag file: {flags_path()}')
+    queue_path = review_queue_path()
+    if queue_path:
+        _, queue_rows = load_queue()
+        print(f'Review queue: {queue_path} ({len(queue_rows):,} rows)')
+        print(f'Review state: {review_status_path()}')
+    else:
+        print('Review queue: not configured (--review-queue or $ECG_REVIEW_QUEUE)')
     registry = _get_db_registry()
     if registry:
         print(f'ECG data directory: {data_dir}')

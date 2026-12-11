@@ -4,7 +4,8 @@
   import {
     db, record, leads,
     leadSources, allSources, panels, enabledSources,
-    keepPanels, autoPopulate, autoLeads, dataDir, showDiagnosis, overviewMode, flags
+    keepPanels, autoPopulate, autoLeads, dataDir, showDiagnosis, overviewMode, flags,
+    reviewTarget
   } from './stores.js';
 
   let dbList = [];
@@ -37,10 +38,17 @@
   let recordRequestSeq = 0;
   let autoOpen = false;
   let autoMenuEl;
+  let handledReviewToken = 0;
+  let pendingReview = null;
+  let pendingLead = null;
   const LIMIT = 50;
 
   $: if ($db) onDbChange();
   $: if ($record) onRecordChange();
+  $: if ($reviewTarget && $reviewTarget.token !== handledReviewToken) {
+    handledReviewToken = $reviewTarget.token;
+    openReviewTarget($reviewTarget);
+  }
 
   $: availableLeads = $keepPanels
     ? $leads
@@ -133,6 +141,19 @@
     $panels = [];
     $enabledSources = {};
     newLead = '';
+
+    if (pendingReview && pendingReview.db === $db) {
+      const target = pendingReview;
+      pendingReview = null;
+      recResults = [target.record];
+      recTotal = 1;
+      recOffset = 0;
+      recFilter = '';
+      recOpen = false;
+      openReviewRecord(target);
+      return;
+    }
+
     await loadRecords();
     recOpen = recResults.length > 0;
   }
@@ -147,6 +168,57 @@
     $leadSources = info.lead_sources || {};
     $allSources = info.annotation_sources || [];
     applyAutoPopulate($leads);
+    if (pendingLead && pendingLead.db === $db && pendingLead.record === $record) {
+      const target = pendingLead;
+      pendingLead = null;
+      applyReviewLead($leads, target);
+    }
+  }
+
+  function openReviewTarget(target) {
+    if (!target || !target.db || !target.record) return;
+    if ($db === target.db) {
+      recResults = [target.record];
+      recTotal = 1;
+      recOffset = 0;
+      recFilter = '';
+      recOpen = false;
+      openReviewRecord(target);
+      return;
+    }
+    pendingReview = target;
+    $db = target.db;
+  }
+
+  function openReviewRecord(target) {
+    recQuery = target.record;
+    recOpen = false;
+    clearTimeout(recBlurTimer);
+    if ($record === target.record) {
+      applyReviewLead($leads, target);
+    } else {
+      pendingLead = target;
+      $record = target.record;
+    }
+    tick().then(showRecordTail);
+  }
+
+  function applyReviewLead(available, target) {
+    if (!available.length) return;
+    let lead = '';
+    if (target.lead) {
+      lead = findLead(available, target.lead) || '';
+    }
+    const rawIndex = target.lead_index;
+    if (!lead && rawIndex !== null && rawIndex !== undefined && rawIndex !== '') {
+      const index = Number(rawIndex);
+      if (Number.isInteger(index) && index >= 0 && index < available.length) {
+        lead = available[index];
+      }
+    }
+    if (!lead) return;
+    panelIdCounter++;
+    $panels = [{ id: panelIdCounter, lead }];
   }
 
   function onKeepPanelsChange(event) {

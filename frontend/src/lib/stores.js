@@ -12,6 +12,10 @@ export const overviewMode = writable(false);
 // Record-level QC flags, keyed by "<db>::<record>".
 export const flags = writable({});
 
+// A review-queue item to open. The token lets the controls distinguish a new
+// request from repeated renders of the same target.
+export const reviewTarget = writable(null);
+
 export const dbs = writable([]);
 export const records = writable([]);
 export const leads = writable([]);

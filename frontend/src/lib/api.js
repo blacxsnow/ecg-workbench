@@ -27,6 +27,21 @@ export const api = {
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({db, record, flagged}),
   }).then(r => { if (!r.ok) throw new Error(`${r.status} ${r.statusText}`); return r.json(); }),
+  review: ({db = '', flag = '', q = '', priority = '', status = '', limit = 50, offset = 0} = {}) => {
+    const params = new URLSearchParams({limit: String(limit), offset: String(offset)});
+    if (db) params.set('db', db);
+    if (flag) params.set('flag', flag);
+    if (q) params.set('q', q);
+    if (priority !== '') params.set('priority', priority ? '1' : '0');
+    if (status) params.set('status', status);
+    return get(`/api/review?${params.toString()}`);
+  },
+  reviewStats: () => get('/api/review/stats'),
+  setReviewStatus: (db, record, status) => fetch('/api/review/status', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({db, record, status}),
+  }).then(r => { if (!r.ok) throw new Error(`${r.status} ${r.statusText}`); return r.json(); }),
 };
 
 export const ANNOTATION_LABELS = {

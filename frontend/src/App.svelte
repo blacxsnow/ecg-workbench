@@ -2,6 +2,7 @@
   import Controls from './lib/Controls.svelte';
   import LeadPanel from './lib/LeadPanel.svelte';
   import DiagnosisPanel from './lib/DiagnosisPanel.svelte';
+  import ReviewQueue from './lib/ReviewQueue.svelte';
   import { panels, dataDir, showDiagnosis } from './lib/stores.js';
 </script>
 
@@ -17,6 +18,8 @@
   <h1>ECG Workbench</h1>
   <Controls />
 </header>
+
+<ReviewQueue />
 
 <main>
   {#if $showDiagnosis}
