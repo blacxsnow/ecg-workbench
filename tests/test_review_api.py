@@ -51,6 +51,7 @@ def client(tmp_path, monkeypatch):
     _write_queue(queue)
     monkeypatch.setenv("ECG_REVIEW_QUEUE", str(queue))
     monkeypatch.setenv("ECG_REVIEW_STATUS", str(status))
+    monkeypatch.setenv("ECG_LEAD_DECISIONS", str(tmp_path / "leads.json"))
     review._QUEUE_CACHE.clear()
     with app.test_client() as test_client:
         yield test_client
@@ -91,5 +92,51 @@ def test_review_status_validation(client):
     response = client.post(
         "/api/review/status",
         json={"db": "ikem", "record": "100363", "status": "approved"},
+    )
+    assert response.status_code == 400
+
+
+def test_lead_decision_requires_confirmation_without_signal(client):
+    payload = {
+        "db": "chapman",
+        "record": "WFDBRecords/01/014/JS00459",
+        "lead": "V6",
+        "lead_index": 11,
+        "flags": "flatline",
+        "available_leads": [
+            "I", "II", "III", "aVR", "aVL", "aVF",
+            "V1", "V2", "V3", "V4", "V5", "V6",
+        ],
+        "flagged_leads": ["V6"],
+        "decision": "exclude",
+    }
+    response = client.post("/api/review/lead", json=payload)
+    assert response.status_code == 200
+    result = response.get_json()
+    assert result["requires_confirmation"] is True
+    assert result["confirmed"] is False
+    assert result["auto_status"] == "unknown"
+
+    response = client.post("/api/review/lead", json={**payload, "confirm": True})
+    assert response.status_code == 200
+    result = response.get_json()
+    assert result["requires_confirmation"] is False
+    assert result["confirmed"] is True
+
+    queue = client.get("/api/review?priority=1").get_json()
+    assert queue["rows"][0]["lead_decision"] == "exclude"
+    assert queue["rows"][0]["lead_confirmed"] is True
+    assert queue["lead_stats"]["training_dropped"] == 1
+
+    export = client.get("/api/review/leads/export")
+    assert export.status_code == 200
+    assert "WFDBRecords/01/014/JS00459" in export.get_data(as_text=True)
+    assert "true" in export.get_data(as_text=True)
+
+
+def test_lead_decision_validation(client):
+    response = client.post(
+        "/api/review/lead",
+        json={"db": "chapman", "record": "x", "lead": "V6", "decision": "approved"},
     )
     assert response.status_code == 400

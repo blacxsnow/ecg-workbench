@@ -27,13 +27,18 @@ export const api = {
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({db, record, flagged}),
   }).then(r => { if (!r.ok) throw new Error(`${r.status} ${r.statusText}`); return r.json(); }),
-  review: ({db = '', flag = '', q = '', priority = '', status = '', limit = 50, offset = 0} = {}) => {
+  review: ({
+    db = '', flag = '', q = '', priority = '', status = '',
+    leadStatus = '', special = '', limit = 50, offset = 0,
+  } = {}) => {
     const params = new URLSearchParams({limit: String(limit), offset: String(offset)});
     if (db) params.set('db', db);
     if (flag) params.set('flag', flag);
     if (q) params.set('q', q);
     if (priority !== '') params.set('priority', priority ? '1' : '0');
     if (status) params.set('status', status);
+    if (leadStatus) params.set('lead_status', leadStatus);
+    if (special) params.set('special', special);
     return get(`/api/review?${params.toString()}`);
   },
   reviewStats: () => get('/api/review/stats'),
@@ -42,6 +47,14 @@ export const api = {
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({db, record, status}),
   }).then(r => { if (!r.ok) throw new Error(`${r.status} ${r.statusText}`); return r.json(); }),
+  setLeadDecision: (payload) => fetch('/api/review/lead', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(payload),
+  }).then(async r => {
+    if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
+    return r.json();
+  }),
 };
 
 export const ANNOTATION_LABELS = {

@@ -52,13 +52,14 @@ python -m workbench.app
 10. Use the **Auto-populate** dropdown to create panels automatically for the selected lead groups (`All`, `I`, `II`, `III`, `aVR`, `aVL`, `aVF`, `V1–V6`). Auto-populate is enabled by default and can be turned off from the dropdown; it is applied when a record is selected and when the lead-group selection changes.
 11. Enable **Fast overview** in the Performance control for a static, downsampled, annotation-free rendering with zoom and hover disabled. It uses SVG instead of WebGL, so it avoids GPU/WebGL context pressure while scanning many leads; turn it off to restore the interactive charts.
 12. The Record label shows your position in the current list (`5 / 12,345`). Click **Flag** to mark the current record **FLAGGED** for exclusion review; flagged records show a ⚑ in the record browser. Flags are stored in `~/.config/ecg-workbench/flags.json` (override with `--flags-file`) and can be downloaded as JSON or CSV from the flag control.
-13. Pass a signal-audit CSV with `--review-queue` to open the **Review queue** panel. It filters by dataset, flag and priority, jumps directly to a record and its flagged lead, and records reviewed/skipped progress.
+13. Pass a signal-audit CSV with `--review-queue` to open the **Review queue** panel. It filters by dataset, flag, lead decision and priority, jumps directly to a record and its flagged lead, and records a binary `INCLUDE` / `EXCLUDE` decision per lead.
 
 ## Review queues
 
 A review queue is a CSV with at least `db` and `record` columns. Optional
-columns are `lead`, `lead_index`, `flags`, `priority`, `dataset`, `record_uid`,
-`max_p2p`, `max_abs`, `rail_samples` and `nonfinite_samples`.
+columns are `lead`, `lead_index`, `flagged_leads`, `flagged_lead_indices`,
+`flags`, `priority`, `dataset`, `record_uid`, `max_p2p`, `max_abs`,
+`rail_samples` and `nonfinite_samples`.
 
 ```bash
 python -m workbench.app -d /path/to/ecg_data \
@@ -67,11 +68,35 @@ python -m workbench.app -d /path/to/ecg_data \
 export ECG_REVIEW_QUEUE=/path/to/workbench_review_queue.csv
 ```
 
-Reviewed/skipped state is stored separately from exclusion flags in
-`~/.config/ecg-workbench/review_status.json` (override with
-`--review-status`). The panel supports `n` / `p` to move through the queue,
-`r` to mark reviewed, and `x` to skip. **Export status** downloads the current
-state as CSV.
+The queue records one binary decision per lead:
+
+- **INCLUDE** — use the lead.
+- **EXCLUDE** — do not use the native lead.
+
+Keyboard: `i` include, `e` exclude, `u` undo, `n` / `p` move without deciding.
+
+Decisions are stored in `~/.config/ecg-workbench/lead_decisions.json`
+(override with `--lead-decisions`). **Export leads** downloads the decision
+CSV; **Export status** downloads the record-level review state.
+
+### Double-layer validation
+
+1. **Automated check** — before an `EXCLUDE` is accepted, the Workbench
+   re-checks the flagged lead on the signal (flatline, non-finite, all-zero,
+   low/high amplitude, and digital rails where the units are known).
+2. **Manual confirmation** — if the automated check does not reproduce the
+   flag, or cannot check it, the exclusion is stored as `PROPOSED` and is not
+   applied until the user confirms it with a second `EXCLUDE`.
+
+This prevents a false-positive audit flag from silently deleting usable data.
+
+### Augmented limb leads
+
+For `III`, `aVR`, `aVL`, `aVF`, an excluded lead is marked `AUGMENTED` when
+both `I` and `II` are present, are not in the record's flagged-lead set, and
+are not themselves excluded. The lead can then be reconstructed from I and II.
+If either source lead is flagged or excluded, the augmentation flag is cleared
+and the exclusion stands as a normal one.
 
 To build a queue from the project audit tables, run
 `experiments/33_build_review_queue.py` from the parent repository.

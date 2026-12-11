@@ -18,12 +18,19 @@ from workbench.discover import discover_datasets
 from workbench.flags import flags_path, load_flags, set_flag
 from workbench.review import (
     filter_queue,
+    lead_decision_entries,
+    lead_decision_rows,
+    lead_decisions_path,
+    lead_key,
+    lead_stats,
+    load_lead_decisions,
     load_queue,
     load_review_status,
     queue_facets,
     queue_stats,
     review_queue_path,
     review_status_path,
+    set_lead_decision,
     set_review_status,
     status_map,
 )
@@ -54,8 +61,8 @@ def _get_adapter(db_name):
 def _cached_signal(db_name, record):
     key = (db_name, record)
     if key not in _sig_cache:
-        adapter = _get_adapter(db_name)
         try:
+            adapter = _get_adapter(db_name)
             sig, fields = adapter.load_signal(record)
             anns = adapter.load_annotations(record)
             _sig_cache[key] = (sig, fields, anns)
@@ -171,23 +178,27 @@ def api_flags_export():
 def _queue_payload():
     path, rows = load_queue()
     statuses = status_map()
-    return path, rows, statuses
+    lead_data = load_lead_decisions()
+    decisions = lead_decision_entries(lead_data)
+    return path, rows, statuses, lead_data, decisions
 
 
 @app.route('/api/review')
 def api_review():
-    path, rows, statuses = _queue_payload()
+    path, rows, statuses, _, decisions = _queue_payload()
     configured = bool(path and path.is_file())
     if not configured:
         return jsonify({
             'configured': False,
             'queue_path': str(path) if path else '',
             'status_path': str(review_status_path()),
+            'lead_decisions_path': str(lead_decisions_path()),
             'total': 0,
             'offset': 0,
             'limit': 0,
             'rows': [],
             'stats': queue_stats([], statuses),
+            'lead_stats': lead_stats([], decisions),
             'facets': queue_facets([]),
         })
 
@@ -217,39 +228,308 @@ def api_review():
         priority=priority,
         status=(request.args.get('status') or '').strip(),
         statuses=statuses,
+        lead_status=(request.args.get('lead_status') or '').strip(),
+        special=(request.args.get('special') or '').strip(),
+        decisions=decisions,
     )
     page = []
     for row in selected[offset:offset + limit]:
         state = statuses.get(f"{row['db']}::{row['record']}", '')
+        key = lead_key(
+            str(row['db']),
+            str(row['record']),
+            str(row.get('lead') or ''),
+            row.get('lead_index'),
+        )
+        entry = decisions.get(key) or {}
         page.append({
             **row,
             'review_status': state,
             'reviewed': state == 'reviewed',
             'skipped': state == 'skipped',
+            'lead_decision': entry.get('decision', ''),
+            'lead_confirmed': bool(entry.get('confirmed')),
+            'lead_augmented': bool(entry.get('augmented')),
+            'lead_augment_reason': entry.get('augment_reason', ''),
+            'lead_auto_status': entry.get('auto_status', ''),
+            'lead_auto_detail': entry.get('auto_detail', ''),
         })
 
     return jsonify({
         'configured': True,
         'queue_path': str(path),
         'status_path': str(review_status_path()),
+        'lead_decisions_path': str(lead_decisions_path()),
         'total': len(selected),
         'offset': offset,
         'limit': limit,
         'rows': page,
         'stats': queue_stats(rows, statuses),
+        'lead_stats': lead_stats(rows, decisions),
         'facets': queue_facets(rows),
     })
 
 
 @app.route('/api/review/stats')
 def api_review_stats():
-    path, rows, statuses = _queue_payload()
+    path, rows, statuses, _, decisions = _queue_payload()
     return jsonify({
         'configured': bool(path and path.is_file()),
         'queue_path': str(path) if path else '',
         'status_path': str(review_status_path()),
+        'lead_decisions_path': str(lead_decisions_path()),
         'stats': queue_stats(rows, statuses),
+        'lead_stats': lead_stats(rows, decisions),
     })
+
+
+def _validate_lead_decision(db, record, lead, lead_index, flags):
+    """First validation layer: re-check the flagged lead on the signal.
+
+    Returns ``confirmed`` when every checked flag is reproduced,
+    ``not_reproduced`` when none is, ``partial`` when only some are, and
+    ``unknown`` when the signal or the specific check is unavailable.
+    """
+    sig, fields, _ = _cached_signal(db, record)
+    if sig is None or fields is None:
+        return {
+            'auto_status': 'unknown',
+            'auto_detail': 'signal could not be loaded',
+            'checks': {},
+        }
+
+    names = [str(name) for name in fields.get('sig_name', [])]
+    index = None
+    if lead_index is not None and 0 <= int(lead_index) < len(names):
+        index = int(lead_index)
+    else:
+        target = str(lead).strip().lower()
+        for candidate, name in enumerate(names):
+            if name.strip().lower() == target:
+                index = candidate
+                break
+    if index is None:
+        return {
+            'auto_status': 'unknown',
+            'auto_detail': f'lead {lead} not found in {names}',
+            'checks': {},
+        }
+
+    values = np.asarray(sig[:, index], dtype=float)
+    units_list = fields.get('units') or []
+    units = str(units_list[index]).strip().lower() if index < len(units_list) else 'mv'
+    finite = np.isfinite(values)
+    finite_values = values[finite]
+    if finite_values.size == 0:
+        flag_list = [item for item in (flags or '').split('|') if item]
+        confirmed_nonfinite = 'nonfinite' in flag_list
+        return {
+            'auto_status': 'confirmed' if confirmed_nonfinite else 'not_reproduced',
+            'auto_detail': (
+                'automated check reproduced: nonfinite'
+                if confirmed_nonfinite
+                else 'all samples are non-finite; no finite signal to test'
+            ),
+            'checks': {'nonfinite': True},
+            'units': units,
+            'lead_index': index,
+        }
+
+    p2p = float(np.ptp(finite_values))
+    max_abs = float(np.max(np.abs(finite_values)))
+    is_mkv = units == 'mkv'
+    low_limit = 50.0 if is_mkv else 0.05
+    high_limit = 50000.0 if is_mkv else 20.0
+    rail_limit = 50000.0 if is_mkv else 30.0
+
+    checks = {
+        'flatline': p2p <= 1e-12,
+        'nonfinite': bool(not finite.all()),
+        'all_zero': bool(np.all(finite_values == 0.0)),
+        'low_amplitude': max_abs < low_limit,
+        'extreme_amplitude': p2p > high_limit,
+        # 8-bit ISP units are unresolved; do not pretend to validate them.
+        'digital_rail': None if is_mkv else bool(np.any(np.abs(finite_values) >= rail_limit)),
+    }
+
+    flag_list = [item for item in (flags or '').split('|') if item]
+    checked = [item for item in flag_list if checks.get(item) is not None]
+    if not checked:
+        return {
+            'auto_status': 'unknown',
+            'auto_detail': 'no automated check for ' + (', '.join(flag_list) or 'this flag'),
+            'checks': checks,
+            'units': units,
+            'lead_index': index,
+            'p2p': p2p,
+            'max_abs': max_abs,
+        }
+
+    results = {item: checks[item] for item in checked}
+    confirmed = [item for item, value in results.items() if value]
+    failed = [item for item, value in results.items() if not value]
+    if len(failed) == 0:
+        status = 'confirmed'
+        detail = 'automated check reproduced: ' + ', '.join(confirmed)
+    elif len(confirmed) == 0:
+        status = 'not_reproduced'
+        detail = 'automated check did not reproduce: ' + ', '.join(failed)
+    else:
+        status = 'partial'
+        detail = (
+            'automated check reproduced ' + ', '.join(confirmed)
+            + '; not reproduced ' + ', '.join(failed)
+        )
+    return {
+        'auto_status': status,
+        'auto_detail': detail,
+        'checks': results,
+        'units': units,
+        'lead_index': index,
+        'p2p': p2p,
+        'max_abs': max_abs,
+    }
+
+
+@app.route('/api/review/lead', methods=['POST'])
+def api_review_lead():
+    body = request.get_json(silent=True) or {}
+    db = str(body.get('db') or '').strip()
+    record = str(body.get('record') or '').strip()
+    lead = str(body.get('lead') or '').strip()
+    decision = str(body.get('decision') or '').strip()
+    if not db or not record or not lead:
+        return jsonify({'error': 'db, record and lead are required'}), 400
+    if decision not in {'include', 'exclude', 'pending'}:
+        return jsonify({'error': 'decision must be include, exclude or pending'}), 400
+
+    lead_index = body.get('lead_index')
+    if lead_index is not None and str(lead_index).strip() != '':
+        try:
+            lead_index = int(lead_index)
+        except (TypeError, ValueError):
+            return jsonify({'error': 'lead_index must be an integer'}), 400
+    else:
+        lead_index = None
+
+    available = body.get('available_leads') or []
+    flagged = body.get('flagged_leads') or []
+    if not isinstance(available, list) or not isinstance(flagged, list):
+        return jsonify({'error': 'available_leads and flagged_leads must be lists'}), 400
+
+    flags = str(body.get('flags') or '')
+    confirm_requested = bool(body.get('confirm'))
+    auto_status = 'not_applicable'
+    auto_detail = ''
+    checks = {}
+
+    if decision == 'exclude':
+        validation = _validate_lead_decision(db, record, lead, lead_index, flags)
+        auto_status = str(validation.get('auto_status') or 'unknown')
+        auto_detail = str(validation.get('auto_detail') or '')
+        checks = validation.get('checks') or {}
+        if lead_index is None and validation.get('lead_index') is not None:
+            lead_index = int(validation['lead_index'])
+        confirmed = confirm_requested or auto_status == 'confirmed'
+        if confirm_requested and auto_status != 'confirmed':
+            auto_detail = (auto_detail + '; confirmed manually').strip('; ')
+    elif decision == 'include':
+        confirmed = True
+        auto_detail = 'include decisions do not require automated confirmation'
+    else:
+        confirmed = False
+
+    try:
+        data = set_lead_decision(
+            db,
+            record,
+            lead,
+            lead_index=lead_index,
+            flags=flags,
+            decision=decision,
+            record_uid=str(body.get('record_uid') or ''),
+            dataset=str(body.get('dataset') or ''),
+            available_leads=[str(name) for name in available],
+            flagged_leads=[str(name) for name in flagged],
+            auto_status=auto_status,
+            auto_detail=auto_detail,
+            confirmed=confirmed,
+        )
+    except (OSError, ValueError) as exc:
+        return jsonify({'error': str(exc)}), 500
+
+    mark_reviewed = body.get('mark_reviewed', True)
+    effective = decision == 'exclude' and confirmed
+    review_status = 'reviewed' if (decision == 'include' or effective) else 'pending'
+    if mark_reviewed:
+        try:
+            set_review_status(db, record, review_status)
+        except OSError as exc:
+            return jsonify({'error': str(exc)}), 500
+
+    key = lead_key(db, record, lead, lead_index)
+    entry = (data.get('leads') or {}).get(key) or {}
+    return jsonify({
+        'db': db,
+        'record': record,
+        'lead': lead,
+        'lead_index': lead_index,
+        'decision': decision,
+        'confirmed': confirmed,
+        'requires_confirmation': decision == 'exclude' and not confirmed,
+        'auto_status': auto_status,
+        'auto_detail': auto_detail,
+        'checks': checks,
+        'entry': entry,
+        'review_status': review_status if mark_reviewed else '',
+        'lead_decisions_path': str(lead_decisions_path()),
+    })
+
+
+@app.route('/api/review/leads/export')
+def api_review_leads_export():
+    data = load_lead_decisions()
+    decision_filter = (request.args.get('decision') or '').strip()
+    augmented_filter = (request.args.get('augmented') or '').strip().lower()
+    rows = []
+    for entry in lead_decision_rows(data):
+        if decision_filter and entry.get('decision') != decision_filter:
+            continue
+        if augmented_filter in {'1', 'true'} and not entry.get('augmented'):
+            continue
+        if augmented_filter in {'0', 'false'} and entry.get('augmented'):
+            continue
+        rows.append(entry)
+
+    out = io.StringIO()
+    writer = csv.writer(out)
+    writer.writerow([
+        'db', 'record', 'record_uid', 'dataset', 'lead', 'lead_index',
+        'flags', 'decision', 'confirmed', 'auto_status', 'auto_detail',
+        'augmented', 'augment_reason', 'updated_at',
+    ])
+    for entry in rows:
+        writer.writerow([
+            entry.get('db', ''),
+            entry.get('record', ''),
+            entry.get('record_uid', ''),
+            entry.get('dataset', ''),
+            entry.get('lead', ''),
+            '' if entry.get('lead_index') is None else entry.get('lead_index'),
+            entry.get('flags', ''),
+            entry.get('decision', ''),
+            'true' if entry.get('confirmed') else 'false',
+            entry.get('auto_status', ''),
+            entry.get('auto_detail', ''),
+            'true' if entry.get('augmented') else 'false',
+            entry.get('augment_reason', ''),
+            entry.get('updated_at', ''),
+        ])
+    return Response(
+        out.getvalue(),
+        mimetype='text/csv',
+        headers={'Content-Disposition': 'attachment; filename="workbench_lead_decisions.csv"'},
+    )
 
 
 @app.route('/api/review/status', methods=['POST'])
@@ -445,6 +725,8 @@ def main():
                         help='CSV review queue with db,record columns (or $ECG_REVIEW_QUEUE)')
     parser.add_argument('--review-status', default=None,
                         help='JSON file for reviewed/skipped state (or $ECG_REVIEW_STATUS)')
+    parser.add_argument('--lead-decisions', default=None,
+                        help='JSON file for per-lead INCLUDE/EXCLUDE state (or $ECG_LEAD_DECISIONS)')
     args = parser.parse_args()
 
     if args.flags_file:
@@ -453,6 +735,8 @@ def main():
         os.environ['ECG_REVIEW_QUEUE'] = str(Path(args.review_queue).expanduser())
     if args.review_status:
         os.environ['ECG_REVIEW_STATUS'] = str(Path(args.review_status).expanduser())
+    if args.lead_decisions:
+        os.environ['ECG_LEAD_DECISIONS'] = str(Path(args.lead_decisions).expanduser())
 
     data_dir = args.data_dir or args.data_dir_opt
     if data_dir:
@@ -467,6 +751,7 @@ def main():
         _, queue_rows = load_queue()
         print(f'Review queue: {queue_path} ({len(queue_rows):,} rows)')
         print(f'Review state: {review_status_path()}')
+        print(f'Lead decisions: {lead_decisions_path()}')
     else:
         print('Review queue: not configured (--review-queue or $ECG_REVIEW_QUEUE)')
     registry = _get_db_registry()

@@ -72,6 +72,7 @@ def queue(tmp_path, monkeypatch):
     _write_queue(path)
     monkeypatch.setenv("ECG_REVIEW_QUEUE", str(path))
     monkeypatch.setenv("ECG_REVIEW_STATUS", str(status))
+    monkeypatch.setenv("ECG_LEAD_DECISIONS", str(tmp_path / "leads.json"))
     review._QUEUE_CACHE.clear()
     yield path, status
     review._QUEUE_CACHE.clear()
@@ -129,7 +130,111 @@ def test_status_rejects_unknown_value(queue):
 def test_missing_queue_is_not_configured(tmp_path, monkeypatch):
     monkeypatch.setenv("ECG_REVIEW_QUEUE", str(tmp_path / "absent.csv"))
     monkeypatch.setenv("ECG_REVIEW_STATUS", str(tmp_path / "status.json"))
+    monkeypatch.setenv("ECG_LEAD_DECISIONS", str(tmp_path / "leads.json"))
     review._QUEUE_CACHE.clear()
     path, rows = review.load_queue()
     assert path is not None
     assert rows == []
+
+
+AVAILABLE = [
+    "I", "II", "III", "aVR", "aVL", "aVF",
+    "V1", "V2", "V3", "V4", "V5", "V6",
+]
+
+
+def test_lead_decision_include_and_stats(queue):
+    _, _ = queue
+    _, rows = review.load_queue()
+    review.set_lead_decision(
+        "chapman",
+        "WFDBRecords/01/014/JS00459",
+        "V6",
+        11,
+        flags="flatline",
+        decision="include",
+        available_leads=AVAILABLE,
+        flagged_leads=["V6"],
+        auto_status="not_applicable",
+        confirmed=True,
+    )
+    entries = review.lead_decision_entries()
+    entry = entries["chapman::WFDBRecords/01/014/JS00459::#11"]
+    assert entry["decision"] == "include"
+    assert entry["confirmed"] is True
+
+    stats = review.lead_stats(rows)
+    assert stats["include"] == 1
+    assert stats["decided"] == 1
+    assert stats["training_dropped"] == 0
+
+    included = review.filter_queue(rows, lead_status="include")
+    assert [row["db"] for row in included] == ["chapman"]
+
+
+def test_augmented_lead_and_source_cascade(queue):
+    _, _ = queue
+    _, rows = review.load_queue()
+    record = "WFDBRecords/01/014/JS00459"
+
+    review.set_lead_decision(
+        "chapman", record, "III", 2,
+        flags="flatline", decision="exclude",
+        available_leads=AVAILABLE, flagged_leads=["III"],
+        auto_status="confirmed", confirmed=True,
+    )
+    entry = review.lead_decision_entries()[
+        "chapman::WFDBRecords/01/014/JS00459::#2"
+    ]
+    assert entry["augmented"] is True
+    assert "I and II" in entry["augment_reason"]
+
+    review.set_lead_decision(
+        "chapman", record, "I", 0,
+        flags="", decision="exclude",
+        available_leads=AVAILABLE, flagged_leads=["III"],
+        auto_status="unknown", confirmed=True,
+    )
+    entry = review.lead_decision_entries()[
+        "chapman::WFDBRecords/01/014/JS00459::#2"
+    ]
+    assert entry["augmented"] is False
+    assert "source lead I is excluded" in entry["augment_reason"]
+
+    review.set_lead_decision(
+        "chapman", record, "I", 0,
+        flags="", decision="pending",
+        available_leads=AVAILABLE, flagged_leads=["III"],
+    )
+    entry = review.lead_decision_entries()[
+        "chapman::WFDBRecords/01/014/JS00459::#2"
+    ]
+    assert entry["augmented"] is True
+
+    stats = review.lead_stats(rows)
+    assert stats["augmented"] == 0  # III is not the queue row for this record
+    assert stats["exclude"] == 0
+
+
+def test_augmented_requires_clean_source_leads(queue):
+    _, _ = queue
+    record = "files/p1000/p10000032/s40689238/40689238"
+    review.set_lead_decision(
+        "mimic", record, "III", 2,
+        flags="flatline", decision="exclude",
+        available_leads=AVAILABLE, flagged_leads=["I", "III"],
+        auto_status="confirmed", confirmed=True,
+    )
+    entry = review.lead_decision_entries()[
+        f"mimic::{record}::#2"
+    ]
+    assert entry["augmented"] is False
+    assert "flagged" in entry["augment_reason"]
+
+
+def test_lead_decision_rejects_unknown_value(queue):
+    with pytest.raises(ValueError):
+        review.set_lead_decision(
+            "chapman", "WFDBRecords/01/014/JS00459", "V6", 11,
+            decision="approved",
+        )

@@ -1,20 +1,24 @@
 <script>
   import { onMount, onDestroy } from 'svelte';
   import { api } from './api.js';
-  import { db, record, reviewTarget } from './stores.js';
+  import { db, record, reviewTarget, panels, leads } from './stores.js';
 
   const LIMIT = 50;
 
   let configured = null;
   let loading = false;
+  let busy = false;
   let error = '';
   let rows = [];
   let total = 0;
   let offset = 0;
   let stats = {};
+  let leadStats = {};
   let facets = { datasets: [], flags: [] };
   let dbFilter = '';
   let flagFilter = '';
+  let leadStatus = '';
+  let special = '';
   let priorityOnly = true;
   let hideReviewed = true;
   let query = '';
@@ -22,8 +26,17 @@
   let loadSeq = 0;
   let queryTimer;
   let reviewToken = 0;
+  let validationMessage = '';
+  let validationOk = true;
 
   $: currentKey = $db && $record ? `${$db}::${$record}` : '';
+  $: currentRow = rows.find(row => `${row.db}::${row.record}` === currentKey);
+  $: activeLead = $panels[0]?.lead || currentRow?.lead || '';
+  $: activeLeadIndex = (() => {
+    if (!activeLead) return currentRow?.lead_index ?? null;
+    const index = $leads.findIndex(name => name.toLowerCase() === activeLead.toLowerCase());
+    return index >= 0 ? index : (currentRow?.lead_index ?? null);
+  })();
   $: currentIndex = rows.findIndex(row => `${row.db}::${row.record}` === currentKey);
   $: canPrev = rows.length > 0 && (currentIndex > 0 || offset > 0);
   $: canNext = rows.length > 0 && (
@@ -31,10 +44,26 @@
       ? currentIndex < rows.length - 1 || offset + LIMIT < total
       : true
   );
-  $: priorityTotal = stats.priority_total || 0;
-  $: priorityDone = stats.priority_done || 0;
-  $: progressPct = priorityTotal > 0
-    ? Math.min(100, Math.round((priorityDone / priorityTotal) * 100))
+  $: activeDecision = currentRow?.lead_decision || '';
+  $: activeConfirmed = !!currentRow?.lead_confirmed;
+  $: activeAugmented = !!currentRow?.lead_augmented;
+  $: needsConfirm = activeDecision === 'exclude' && !activeConfirmed;
+  $: augmentable = (() => {
+    const leadName = (activeLead || '').toUpperCase();
+    if (!['III', 'AVR', 'AVL', 'AVF'].includes(leadName)) return false;
+    const available = $leads.map(name => name.toUpperCase());
+    if (!['I', 'II'].every(name => available.includes(name))) return false;
+    const flagged = (currentRow?.flagged_leads || []).map(name => name.toUpperCase());
+    return !['I', 'II'].some(name => flagged.includes(name));
+  })();
+  $: progressDone = priorityOnly
+    ? (leadStats.priority_decided || 0)
+    : (leadStats.decided || 0);
+  $: progressTotal = priorityOnly
+    ? (leadStats.priority_total || 0)
+    : (leadStats.total || 0);
+  $: progressPct = progressTotal > 0
+    ? Math.min(100, Math.round((progressDone / progressTotal) * 100))
     : 0;
 
   onMount(loadQueue);
@@ -52,6 +81,8 @@
         q: query,
         priority: priorityOnly ? '1' : '',
         status: hideReviewed ? 'unreviewed' : '',
+        leadStatus,
+        special,
         limit: LIMIT,
         offset,
       });
@@ -60,6 +91,7 @@
       rows = data.rows || [];
       total = data.total || 0;
       stats = data.stats || {};
+      leadStats = data.lead_stats || {};
       facets = data.facets || { datasets: [], flags: [] };
       if (configured && rows.length === 0 && total > 0 && offset >= total) {
         offset = Math.max(0, Math.floor((total - 1) / LIMIT) * LIMIT);
@@ -86,6 +118,8 @@
 
   function openRow(row) {
     reviewToken += 1;
+    validationMessage = '';
+    validationOk = true;
     $reviewTarget = {
       db: row.db,
       record: row.record,
@@ -117,36 +151,86 @@
     }
   }
 
-  function applyLocalStatus(status) {
-    const value = status === 'pending' ? '' : status;
+  function applyLocalDecision(decision, confirmed, entry) {
+    const value = decision === 'pending' ? '' : decision;
     rows = rows.map(row => (
       `${row.db}::${row.record}` === currentKey
-        ? { ...row, review_status: value, reviewed: value === 'reviewed', skipped: value === 'skipped' }
+        ? {
+            ...row,
+            lead_decision: value,
+            lead_confirmed: decision === 'pending' ? false : !!confirmed,
+            lead_augmented: decision === 'pending' ? false : !!entry.augmented,
+            lead_augment_reason: entry.augment_reason || '',
+            lead_auto_status: entry.auto_status || '',
+            lead_auto_detail: entry.auto_detail || '',
+            review_status: decision === 'pending' || (decision === 'exclude' && !confirmed)
+              ? ''
+              : 'reviewed',
+          }
         : row
     ));
   }
 
-  async function markCurrent(status, advance) {
+  async function markLead(decision, confirm = false) {
+    if (busy) return;
     const dbName = $db;
     const recordName = $record;
-    if (!dbName || !recordName) return;
+    if (!dbName || !recordName || !activeLead) return;
+    busy = true;
+    error = '';
     try {
-      await api.setReviewStatus(dbName, recordName, status);
-      applyLocalStatus(status);
-      const response = await api.reviewStats();
-      if (response.configured) stats = response.stats;
-      if (advance) await step(1);
+      const response = await api.setLeadDecision({
+        db: dbName,
+        record: recordName,
+        lead: activeLead,
+        lead_index: activeLeadIndex,
+        flags: currentRow?.flags || '',
+        record_uid: currentRow?.record_uid || '',
+        dataset: currentRow?.dataset || '',
+        available_leads: $leads,
+        flagged_leads: currentRow?.flagged_leads || [],
+        decision,
+        confirm,
+        mark_reviewed: true,
+      });
+      const entry = response.entry || {};
+      applyLocalDecision(response.decision, response.confirmed, entry);
+      const statsResponse = await api.reviewStats();
+      if (statsResponse.configured) {
+        leadStats = statsResponse.lead_stats || {};
+        stats = statsResponse.stats || {};
+      }
+      if (response.decision === 'exclude') {
+        validationMessage = response.auto_detail || '';
+        validationOk = response.auto_status === 'confirmed';
+      } else {
+        validationMessage = '';
+        validationOk = true;
+      }
+
+      if (response.requires_confirmation) {
+        return;
+      }
+      if (response.decision !== 'pending') {
+        await step(1);
+      }
     } catch (e) {
       error = String(e.message || e);
+    } finally {
+      busy = false;
     }
   }
 
-  function markAndStep(status) {
-    markCurrent(status, true);
+  function confirmExclude() {
+    markLead('exclude', true);
+  }
+
+  function undoDecision() {
+    markLead('pending');
   }
 
   function onKeydown(event) {
-    if (!open || !configured) return;
+    if (!open || !configured || busy) return;
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     const tag = (event.target?.tagName || '').toLowerCase();
     if (['input', 'select', 'textarea'].includes(tag)) return;
@@ -157,12 +241,16 @@
     } else if (key === 'p') {
       event.preventDefault();
       step(-1);
-    } else if (key === 'r') {
+    } else if (key === 'i') {
       event.preventDefault();
-      markAndStep('reviewed');
-    } else if (key === 'x') {
+      markLead('include');
+    } else if (key === 'e') {
       event.preventDefault();
-      markAndStep('skipped');
+      if (needsConfirm) confirmExclude();
+      else markLead('exclude');
+    } else if (key === 'u') {
+      event.preventDefault();
+      undoDecision();
     }
   }
 
@@ -188,11 +276,18 @@
         <span>Review queue</span>
         <span class="review-count">{total.toLocaleString()} matching</span>
       </button>
-      <div class="review-progress" title="Priority records reviewed or skipped">
-        <span class="progress-label">{priorityDone.toLocaleString()} / {priorityTotal.toLocaleString()} priority done</span>
+      <div class="review-progress" title="Priority leads decided">
+        <span class="progress-label">{progressDone.toLocaleString()} / {progressTotal.toLocaleString()} decided</span>
         <div class="progress-track"><div class="progress-bar" style="width:{progressPct}%"></div></div>
       </div>
-      <a class="review-export" href="/api/review/export" download title="Download reviewed/skipped state as CSV">Export status</a>
+      <div class="review-totals">
+        <span class="total include">Inc {(leadStats.include || 0).toLocaleString()}</span>
+        <span class="total exclude">Exc {(leadStats.exclude || 0).toLocaleString()}</span>
+        {#if leadStats.proposed}<span class="total proposed">Prop {(leadStats.proposed || 0).toLocaleString()}</span>{/if}
+        {#if leadStats.augmented}<span class="total augmented">Aug {(leadStats.augmented || 0).toLocaleString()}</span>{/if}
+      </div>
+      <a class="review-export" href="/api/review/leads/export" download title="Download lead decisions as CSV">Export leads</a>
+      <a class="review-export" href="/api/review/export" download title="Download reviewed/skipped state as CSV">Status</a>
     </div>
 
     {#if open}
@@ -215,16 +310,35 @@
             {/each}
           </select>
         </label>
+        <label>
+          <span>Lead decision</span>
+          <select bind:value={leadStatus} on:change={resetAndLoad}>
+            <option value="">All</option>
+            <option value="undecided">Undecided</option>
+            <option value="include">Included</option>
+            <option value="exclude">Excluded</option>
+          </select>
+        </label>
+        <label>
+          <span>Special</span>
+          <select bind:value={special} on:change={resetAndLoad}>
+            <option value="">All</option>
+            <option value="augmented">Augmented</option>
+            <option value="truncated">Truncated</option>
+            <option value="proposed">Proposed exclusion</option>
+            <option value="training_dropped">Training dropped</option>
+          </select>
+        </label>
         <label class="review-search">
           <span>Search</span>
           <input type="text" bind:value={query} on:input={onQueryInput}
-            placeholder="record, db or flag…">
+            placeholder="record, db, lead or flag…">
         </label>
         <label class="review-toggle" title="Only include structural/high-confidence flags">
           <input type="checkbox" bind:checked={priorityOnly} on:change={resetAndLoad}>
           Priority only
         </label>
-        <label class="review-toggle" title="Hide records already marked reviewed or skipped">
+        <label class="review-toggle" title="Hide records already decided">
           <input type="checkbox" bind:checked={hideReviewed} on:change={resetAndLoad}>
           Hide done
         </label>
@@ -232,12 +346,15 @@
       </div>
 
       {#if error}<div class="review-error">{error}</div>{/if}
+      {#if validationMessage}
+        <div class="validation" class:bad={!validationOk}>{validationMessage}</div>
+      {/if}
 
       <div class="review-list">
         {#each rows as row (row.db + '::' + row.record)}
           <button class="review-item"
             class:current={`${row.db}::${row.record}` === currentKey}
-            class:done={!!row.review_status}
+            class:done={row.lead_decision && row.lead_confirmed}
             on:click={() => openRow(row)}
             title={`${row.db}/${row.record}`}>
             <span class="review-db">{row.db}</span>
@@ -249,9 +366,18 @@
               {#if row.max_p2p !== ''}<span>P2P {metric(row.max_p2p)}</span>{/if}
               {#if row.lead}<span>lead {row.lead}</span>{/if}
             </span>
-            {#if row.review_status}
-              <span class="review-state">{row.review_status}</span>
-            {/if}
+            <span class="review-state">
+              {#if row.lead_decision === 'include'}
+                <span class="decision-chip include">INCLUDE</span>
+              {:else if row.lead_decision === 'exclude'}
+                <span class="decision-chip exclude" class:proposed={!row.lead_confirmed}>
+                  {row.lead_confirmed ? 'EXCLUDE' : 'PROPOSED'}
+                </span>
+              {/if}
+              {#if row.lead_augmented}
+                <span class="decision-chip augmented">AUGMENTED</span>
+              {/if}
+            </span>
           </button>
         {/each}
         {#if !rows.length && !loading}
@@ -266,11 +392,23 @@
         </span>
         <button class="review-step" on:click={() => step(1)} disabled={!canNext}>Next ▶</button>
         <span class="review-sep"></span>
-        <button class="review-action reviewed" on:click={() => markAndStep('reviewed')}
-          disabled={!currentKey}>✓ Reviewed + next</button>
-        <button class="review-action" on:click={() => markAndStep('skipped')}
-          disabled={!currentKey}>Skip + next</button>
-        <span class="review-hint">n / p next · r reviewed · x skip</span>
+        <span class="active-lead" title="The lead currently shown in the panel">
+          {activeLead ? `Lead ${activeLead}` : 'No lead selected'}
+          {#if activeAugmented}<span class="decision-chip augmented">AUGMENTED</span>{/if}
+          {#if augmentable && activeDecision !== 'include'}<span class="augment-hint">reconstructable</span>{/if}
+        </span>
+        <button class="review-action include" on:click={() => markLead('include')}
+          disabled={!activeLead || busy}>✓ INCLUDE + next</button>
+        {#if needsConfirm}
+          <button class="review-action exclude" on:click={confirmExclude}
+            disabled={!activeLead || busy}>✗ CONFIRM EXCLUDE + next</button>
+        {:else}
+          <button class="review-action exclude" on:click={() => markLead('exclude')}
+            disabled={!activeLead || busy}>✗ EXCLUDE + next</button>
+        {/if}
+        <button class="review-action" on:click={undoDecision}
+          disabled={!activeLead || busy || !activeDecision}>Undo</button>
+        <span class="review-hint">i / e / u · n / p</span>
       </div>
     {/if}
   </section>
@@ -295,12 +433,18 @@
     font-size: 11px; font-weight: 500; color: #888;
     padding-left: 2px; letter-spacing: 0;
   }
-  .review-progress { display: flex; align-items: center; gap: 8px; margin-left: auto; min-width: 240px; }
+  .review-progress { display: flex; align-items: center; gap: 8px; margin-left: auto; min-width: 220px; }
   .progress-label { font-size: 11px; color: #666; white-space: nowrap; }
   .progress-track {
     flex: 1 1 auto; height: 6px; background: #e6e6e6; border-radius: 3px; overflow: hidden;
   }
   .progress-bar { height: 100%; background: #1f77b4; transition: width 0.2s ease; }
+  .review-totals { display: flex; gap: 5px; font-size: 10px; white-space: nowrap; }
+  .total { padding: 1px 5px; border-radius: 8px; background: #eef1f4; color: #555; }
+  .total.include { background: #e8f5e9; color: #2e7d32; }
+  .total.exclude { background: #fdecea; color: #c62828; }
+  .total.proposed { background: #fff8e1; color: #a66a00; }
+  .total.augmented { background: #e3f2fd; color: #1565c0; }
   .review-export { font-size: 11px; color: #1f77b4; text-decoration: none; }
   .review-export:hover { text-decoration: underline; }
   .review-filters {
@@ -316,8 +460,8 @@
     padding: 4px 7px; border: 1px solid #ccc; border-radius: 4px;
     font-size: 12px; background: white;
   }
-  .review-filters select { min-width: 140px; max-width: 230px; }
-  .review-search input { min-width: 180px; }
+  .review-filters select { min-width: 130px; max-width: 220px; }
+  .review-search input { min-width: 170px; }
   .review-filters .review-toggle {
     flex-direction: row; align-items: center; gap: 4px;
     font-size: 12px; color: #444; padding-bottom: 5px;
@@ -325,10 +469,15 @@
   .review-toggle input { accent-color: #1f77b4; }
   .review-spinner { font-size: 13px; padding-bottom: 5px; }
   .review-error { color: #c62828; font-size: 12px; padding: 6px 12px; }
+  .validation {
+    padding: 5px 12px; font-size: 11px; color: #2e7d32;
+    background: #f1f8f2; border-bottom: 1px solid #e3efe4;
+  }
+  .validation.bad { color: #8a5a00; background: #fff8e1; border-color: #f0e0b0; }
   .review-list { max-height: 320px; overflow-y: auto; }
   .review-item {
     display: grid;
-    grid-template-columns: 110px minmax(180px, 1fr) minmax(150px, auto) auto auto;
+    grid-template-columns: 100px minmax(170px, 1fr) minmax(140px, auto) auto auto;
     align-items: center; gap: 10px; width: 100%;
     padding: 4px 12px; border: none; border-bottom: 1px solid #f2f2f2;
     background: white; text-align: left; cursor: pointer;
@@ -351,10 +500,15 @@
     color: #c62828; font-size: 9px; line-height: 15px; white-space: nowrap;
   }
   .review-metrics { display: flex; gap: 8px; color: #777; white-space: nowrap; }
-  .review-state {
-    padding: 0 6px; border-radius: 8px; background: #e8f5e9;
-    color: #2e7d32; font-size: 9px; line-height: 15px; white-space: nowrap;
+  .review-state { display: flex; gap: 3px; justify-content: flex-end; }
+  .decision-chip {
+    padding: 0 6px; border-radius: 8px; font-size: 9px; line-height: 15px;
+    white-space: nowrap; font-weight: 700;
   }
+  .decision-chip.include { background: #e8f5e9; color: #2e7d32; }
+  .decision-chip.exclude { background: #fdecea; color: #c62828; }
+  .decision-chip.exclude.proposed { background: #fff8e1; color: #a66a00; }
+  .decision-chip.augmented { background: #e3f2fd; color: #1565c0; }
   .review-empty { padding: 18px 12px; text-align: center; color: #999; font-size: 12px; }
   .review-foot {
     display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
@@ -368,14 +522,21 @@
     background: #eef6ff; border-color: #1f77b4;
   }
   .review-step:disabled, .review-action:disabled { opacity: 0.35; cursor: default; }
-  .review-action.reviewed { border-color: #2e7d32; color: #2e7d32; }
-  .review-action.reviewed:hover:not(:disabled) { background: #e8f5e9; border-color: #2e7d32; }
+  .review-action.include { border-color: #2e7d32; color: #2e7d32; }
+  .review-action.include:hover:not(:disabled) { background: #e8f5e9; border-color: #2e7d32; }
+  .review-action.exclude { border-color: #c62828; color: #c62828; }
+  .review-action.exclude:hover:not(:disabled) { background: #fdecea; border-color: #c62828; }
   .review-range { font-size: 11px; color: #777; }
   .review-sep { width: 1px; height: 18px; background: #ddd; margin: 0 2px; }
+  .active-lead { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: #555; }
+  .augment-hint { font-size: 10px; color: #1565c0; }
   .review-hint { margin-left: auto; font-size: 10px; color: #999; }
+  @media (max-width: 1100px) {
+    .review-totals { display: none; }
+  }
   @media (max-width: 900px) {
     .review-item { grid-template-columns: 90px minmax(140px, 1fr) auto; }
     .review-flags, .review-metrics { display: none; }
-    .review-progress { min-width: 160px; }
+    .review-progress { min-width: 150px; }
   }
 </style>
