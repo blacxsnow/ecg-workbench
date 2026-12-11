@@ -74,8 +74,10 @@ def queue(tmp_path, monkeypatch):
     monkeypatch.setenv("ECG_REVIEW_STATUS", str(status))
     monkeypatch.setenv("ECG_LEAD_DECISIONS", str(tmp_path / "leads.json"))
     review._QUEUE_CACHE.clear()
+    review._DECISION_CACHE.clear()
     yield path, status
     review._QUEUE_CACHE.clear()
+    review._DECISION_CACHE.clear()
 
 
 def test_load_and_filter_queue(queue):
@@ -132,6 +134,7 @@ def test_missing_queue_is_not_configured(tmp_path, monkeypatch):
     monkeypatch.setenv("ECG_REVIEW_STATUS", str(tmp_path / "status.json"))
     monkeypatch.setenv("ECG_LEAD_DECISIONS", str(tmp_path / "leads.json"))
     review._QUEUE_CACHE.clear()
+    review._DECISION_CACHE.clear()
     path, rows = review.load_queue()
     assert path is not None
     assert rows == []

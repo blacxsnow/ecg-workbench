@@ -28,6 +28,7 @@ _AUGMENTED_LEADS = {"III", "AVR", "AVL", "AVF"}
 _LIMB_SOURCES = ("I", "II")
 _LOCK = threading.Lock()
 _QUEUE_CACHE: dict[Path, tuple[float, int, list[dict[str, object]]]] = {}
+_DECISION_CACHE: dict[Path, tuple[float, int, dict[str, object]]] = {}
 
 
 def review_queue_path() -> Path | None:
@@ -241,12 +242,20 @@ def _empty_lead_decisions() -> dict[str, object]:
 def load_lead_decisions() -> dict[str, object]:
     path = lead_decisions_path()
     try:
+        stat = path.stat()
+    except OSError:
+        return _empty_lead_decisions()
+    cached = _DECISION_CACHE.get(path)
+    if cached and cached[0] == stat.st_mtime and cached[1] == stat.st_size:
+        return cached[2]
+    try:
         with path.open() as handle:
             data = json.load(handle)
     except (FileNotFoundError, json.JSONDecodeError, OSError):
         return _empty_lead_decisions()
     if not isinstance(data, dict) or not isinstance(data.get("leads"), dict):
         return _empty_lead_decisions()
+    _DECISION_CACHE[path] = (stat.st_mtime, stat.st_size, data)
     return data
 
 
@@ -448,6 +457,11 @@ def set_lead_decision(
                 json.dump(data, handle, indent=2)
                 handle.write("\n")
             os.replace(tmp, path)
+            try:
+                stat = path.stat()
+                _DECISION_CACHE[path] = (stat.st_mtime, stat.st_size, data)
+            except OSError:
+                _DECISION_CACHE.pop(path, None)
         except BaseException:
             try:
                 os.unlink(tmp)

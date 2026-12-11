@@ -53,9 +53,11 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("ECG_REVIEW_STATUS", str(status))
     monkeypatch.setenv("ECG_LEAD_DECISIONS", str(tmp_path / "leads.json"))
     review._QUEUE_CACHE.clear()
+    review._DECISION_CACHE.clear()
     with app.test_client() as test_client:
         yield test_client
     review._QUEUE_CACHE.clear()
+    review._DECISION_CACHE.clear()
 
 
 def test_review_endpoint_filters_and_marks(client):
