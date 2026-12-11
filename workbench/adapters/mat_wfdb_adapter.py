@@ -77,7 +77,14 @@ class MatWFDBAdapter(DatasetAdapter):
         with open(rec_file) as f:
             for line in f:
                 line = line.strip()
-                if line and not line.startswith('#'):
+                if not line or line.startswith('#'):
+                    continue
+                target = self.path / line
+                if line.endswith('/') or target.is_dir():
+                    # Chapman/CPSC-style RECORDS entries are directory prefixes.
+                    for hea in sorted(target.rglob('*.hea')):
+                        records.append(str(hea.relative_to(self.path)).removesuffix('.hea'))
+                else:
                     records.append(line)
         return self._filter_records(records, query, limit, offset)
 

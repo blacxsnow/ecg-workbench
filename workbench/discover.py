@@ -1,14 +1,23 @@
 """Dataset auto-discovery — scan a directory and detect supported ECG formats."""
 
 from pathlib import Path
-from workbench.adapters import WFDBAdapter, ISPAdapter, MatWFDBAdapter
-from workbench.adapters import MIMICIVAdapter, PTBXLAdapter
-
-ALL_ADAPTERS = [
+from workbench.adapters import (
     WFDBAdapter,
     ISPAdapter,
     MatWFDBAdapter,
     MIMICIVAdapter,
+    IKEMAdapter,
+    PTBXLAdapter,
+    Challenge2020Adapter,
+)
+
+ALL_ADAPTERS = [
+    Challenge2020Adapter,
+    WFDBAdapter,
+    ISPAdapter,
+    MatWFDBAdapter,
+    MIMICIVAdapter,
+    IKEMAdapter,
     PTBXLAdapter,
 ]
 

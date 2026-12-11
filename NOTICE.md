@@ -5,18 +5,25 @@ separately and comply with their respective licenses.
 
 Datasets tested with this software include:
 
-| Dataset | License | Attribution Required |
+| Dataset | License | Attribution / restrictions |
 |---|---|---|
-| LUDB | ODC-By (Open Data Commons Attribution) | Yes |
-| QTDB | PhysioNet (restrictive) | Yes |
-| MITDB | PhysioNet (restrictive) | Yes |
-| INCARTDB | PhysioNet (restrictive) | Yes |
-| ISP Delineation | Unknown — clarify with provider | — |
-| BUT-PDB | CC-BY 4.0 | Yes |
-| PTB | PhysioNet (restrictive) | Yes |
-| PTB-XL | CC-BY 4.0 | Yes |
-| Chapman | CC-BY 4.0 | Yes |
-| CPSC2020 | CC-BY-NC 4.0 | Yes |
-| MIMIC-IV-ECG | ODbL (requires credentialed access) | Yes |
+| LUDB | ODC-By 1.0 | Attribution required |
+| QTDB | PhysioNet terms | Cite source; redistribution restricted |
+| MIT-BIH Arrhythmia | ODC-By 1.0 | Attribution required |
+| INCART | ODC-By 1.0 | Attribution required |
+| ISP ECG delineation | CC BY-ND 4.0 | Attribution; no redistribution of adapted material |
+| BUT-PDB | CC BY 4.0 | Attribution required |
+| PTB Diagnostic | ODC-By 1.0 | Attribution required |
+| PTB-XL | CC BY 4.0 | Attribution required |
+| Chapman-Shaoxing/Ningbo | CC BY 4.0 | Attribution required |
+| CPSC 2018 / CPSC-Extra / Georgia | CC BY 4.0 | Attribution required |
+| Brugada-HUCA | CC BY-SA 4.0 | Attribution and share-alike |
+| MIMIC-IV-ECG | ODbL 1.0 | Credentialed access; ODbL and parent MIMIC-IV terms |
+| IKEM 1.0.0 | CC BY-NC-ND 4.0 | Non-commercial; no derivatives; attribution required |
 
-See each dataset's documentation for full license terms and citation requirements.
+The IKEM adapter reads the released HDF5 files directly and converts stored
+int16 values to mV using the published 4.88 µV/LSB scale. No IKEM data are
+redistributed here.
+
+See each dataset's documentation for full license terms and citation
+requirements.

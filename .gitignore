@@ -36,3 +36,6 @@ workbench-config.json
 .env
 .venv/
 venv/
+
+# Label mappings shipped with the adapter code
+!workbench/adapters/data/*.csv

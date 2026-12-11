@@ -16,6 +16,13 @@ class Annotation:
         self.fs = fs or 0
 
 
+def _json_signal(values):
+    """Convert a numeric array to JSON-safe values (NaN/inf -> null)."""
+
+    array = np.asarray(values, dtype=float)
+    return [None if not np.isfinite(value) else float(value) for value in array]
+
+
 class DatasetAdapter(ABC):
     """Abstract base for ECG dataset adapters.
 
@@ -109,13 +116,17 @@ class DatasetAdapter(ABC):
                     'chan': [int(c) for c in filtered.chan],
                 }
 
+        units = fields.get('units', '')
+        if isinstance(units, (list, tuple, np.ndarray)):
+            units = units[lead_idx] if lead_idx < len(units) else ''
         return {
-            'signal': lead_sig.tolist(),
+            'signal': _json_signal(lead_sig),
             'time': time_axis.tolist(),
             'segment_start': int(seg_start),
             'segment_end': int(seg_end),
             'annotations': seg_anns,
             'fs': int(fs),
+            'units': str(units or ''),
         }
 
     def _filter_annotations(self, ann, seg_start, seg_end, lead_idx=None):

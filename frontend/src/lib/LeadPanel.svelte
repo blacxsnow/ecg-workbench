@@ -1,5 +1,4 @@
 <script>
-  import { onMount } from 'svelte';
   import { api, COLORS, ANNOTATION_LABELS } from './api.js';
   import { db, record, panels, allSources, enabledSources } from './stores.js';
   import EcgChart from './EcgChart.svelte';
@@ -12,24 +11,47 @@
   let totalSegs = 0;
   let loading = false;
   let error = '';
+  let loadedKey = '';
+  let requestSeq = 0;
 
-  onMount(() => {
-    if (leadName) loadSegment();
-  });
+  // Reload whenever the database, record, or panel lead changes.
+  $: {
+    const key = `${$db}::${$record}::${leadName}`;
+    if (key !== loadedKey) {
+      loadedKey = key;
+      segIndex = 0;
+      loadSegment();
+    }
+  }
+
+  function formatError(e) {
+    const message = String(e);
+    if (/lead .* not in/i.test(message)) {
+      return `Lead ${leadName} is not available in this record.`;
+    }
+    return message;
+  }
 
   async function loadSegment() {
     if (!$db || !$record || !leadName) return;
+    const seq = ++requestSeq;
     loading = true;
     error = '';
     try {
       const data = await api.segment($db, $record, leadName, segIndex);
+      if (seq !== requestSeq) return;
+      if (data.n_segments && segIndex >= data.n_segments) {
+        segIndex = 0;
+        return loadSegment();
+      }
       segmentData = data;
       totalSegs = data.n_segments || 0;
     } catch (e) {
+      if (seq !== requestSeq) return;
       segmentData = null;
-      error = String(e);
+      error = formatError(e);
     }
-    loading = false;
+    if (seq === requestSeq) loading = false;
   }
 
   function close() {
@@ -138,7 +160,7 @@
   .seg-btn:hover { background: #eee; }
   .seg-btn:disabled { opacity: 0.3; cursor: default; }
   .seg-label { font-size: 11px; color: #666; min-width: 50px; text-align: center; }
-  .seg-slider { width: 80px; }
+  .seg-slider { width: 260px; min-width: 240px; }
   .close-btn {
     border: none;
     background: none;

@@ -3,7 +3,8 @@
   import { api } from './api.js';
   import {
     db, record, leads,
-    leadSources, allSources, panels
+    leadSources, allSources, panels, enabledSources,
+    keepPanels, autoPopulate, autoLeads
   } from './stores.js';
 
   let dbList = [];
@@ -22,14 +23,28 @@
   let recLoading = false;
   let recOffset = 0;
   let recTimer;
+  let recordRequestSeq = 0;
+  let autoOpen = false;
+  let autoMenuEl;
   const LIMIT = 50;
 
   $: if ($db) onDbChange();
   $: if ($record) onRecordChange();
 
-  $: availableLeads = $leads.filter(l => !$panels.find(p => p.lead === l));
+  $: availableLeads = $keepPanels
+    ? $leads
+    : $leads.filter(l => !$panels.find(p => p.lead === l));
+  const AUTO_LEAD_KEYS = ['I', 'II', 'III', 'aVR', 'aVL', 'aVF', 'precordial'];
+  $: allAutoLeads = AUTO_LEAD_KEYS.every(key => $autoLeads[key]);
   $: pageStart = recTotal > 0 ? recOffset + 1 : 0;
   $: pageEnd = Math.min(recOffset + LIMIT, recTotal);
+  $: recordIndex = recResults.indexOf($record);
+  $: canPrev = recResults.length > 0 && (recordIndex > 0 || recOffset > 0);
+  $: canNext = recResults.length > 0 && (
+    recordIndex >= 0
+      ? recordIndex < recResults.length - 1 || recOffset + LIMIT < recTotal
+      : true
+  );
 
   onMount(() => { loadConfig(); });
 
@@ -78,38 +93,137 @@
     recOpen = false;
     recOffset = 0;
     $record = '';
+    recordRequestSeq++;
     $leads = [];
     $leadSources = {};
+    $panels = [];
+    $enabledSources = {};
+    newLead = '';
+    await loadRecords();
+    recOpen = recResults.length > 0;
   }
 
   async function onRecordChange() {
     if (!$record) return;
+    const seq = ++recordRequestSeq;
+    if (!$keepPanels) $panels = [];
     const info = await api.leadsInfo($db, $record);
+    if (seq !== recordRequestSeq) return;
     $leads = info.leads || [];
     $leadSources = info.lead_sources || {};
     $allSources = info.annotation_sources || [];
+    applyAutoPopulate($leads);
+  }
+
+  function onKeepPanelsChange(event) {
+    $keepPanels = event.currentTarget.checked;
+  }
+
+  function onAutoPopulateChange(event) {
+    $autoPopulate = event.currentTarget.checked;
+    if ($autoPopulate) applyAutoPopulate($leads);
+  }
+
+  function onAutoLeadChange(key, checked) {
+    $autoLeads = { ...$autoLeads, [key]: checked };
+    if ($autoPopulate) applyAutoPopulate($leads);
+  }
+
+  function onAllAutoLeadsChange(event) {
+    const checked = event.currentTarget.checked;
+    $autoLeads = Object.fromEntries(AUTO_LEAD_KEYS.map(key => [key, checked]));
+    if ($autoPopulate) applyAutoPopulate($leads);
+  }
+
+  function closeAutoMenu(event) {
+    if (!autoOpen) return;
+    const target = event.target;
+    if (target instanceof Element && target.closest('.auto-dropdown')) return;
+    autoOpen = false;
+  }
+
+  function findLead(available, name) {
+    const target = name.toLowerCase();
+    return available.find(lead => lead.toLowerCase() === target) || null;
+  }
+
+  function applyAutoPopulate(available) {
+    if (!$autoPopulate || !available.length) return;
+    const selected = [];
+    const add = (name) => {
+      const found = findLead(available, name);
+      if (found) selected.push(found);
+    };
+    if ($autoLeads.I) add('I');
+    if ($autoLeads.II) add('II');
+    if ($autoLeads.III) add('III');
+    if ($autoLeads.aVR) add('aVR');
+    if ($autoLeads.aVL) add('aVL');
+    if ($autoLeads.aVF) add('aVF');
+    if ($autoLeads.precordial) {
+      for (let i = 1; i <= 6; i++) add(`V${i}`);
+    }
+
+    const existing = new Set($panels.map(p => p.lead));
+    const next = [...$panels];
+    for (const lead of selected) {
+      if (existing.has(lead)) continue;
+      panelIdCounter++;
+      next.push({ id: panelIdCounter, lead });
+      existing.add(lead);
+    }
+    $panels = next;
   }
 
   function onRecInput() {
     clearTimeout(recTimer);
     recOffset = 0;
-    if (!recQuery.trim()) {
-      recResults = [];
-      recTotal = 0;
-      recOpen = false;
-      return;
-    }
-    recTimer = setTimeout(doSearch, 300);
+    recTimer = setTimeout(loadRecords, 250);
   }
 
-  async function doSearch() {
-    if (!$db || !recQuery.trim()) return;
+  async function loadRecords() {
+    if (!$db) return;
     recLoading = true;
-    const res = await api.records($db, recQuery.trim(), recOffset);
-    recResults = res.records;
-    recTotal = res.total;
-    recLoading = false;
-    recOpen = recResults.length > 0;
+    try {
+      const res = await api.records($db, recQuery.trim(), recOffset);
+      recResults = res.records;
+      recTotal = res.total;
+      recOpen = recResults.length > 0;
+    } finally {
+      recLoading = false;
+    }
+  }
+
+  function onRecFocus() {
+    if (recResults.length) {
+      recOpen = true;
+    } else {
+      loadRecords();
+    }
+  }
+
+  async function stepRecord(delta) {
+    if (!$db) return;
+    if (!recResults.length) await loadRecords();
+    const current = recResults.indexOf($record);
+    if (current === -1) {
+      if (delta > 0 && recResults.length) selectRecord(recResults[0]);
+      return;
+    }
+    const next = current + delta;
+    if (next < 0) {
+      if (recOffset <= 0) return;
+      recOffset = Math.max(0, recOffset - LIMIT);
+      await loadRecords();
+      if (recResults.length) selectRecord(recResults[recResults.length - 1]);
+    } else if (next >= recResults.length) {
+      if (recOffset + LIMIT >= recTotal) return;
+      recOffset += LIMIT;
+      await loadRecords();
+      if (recResults.length) selectRecord(recResults[0]);
+    } else {
+      selectRecord(recResults[next]);
+    }
   }
 
   function selectRecord(r) {
@@ -121,12 +235,12 @@
 
   function prevPage() {
     recOffset = Math.max(0, recOffset - LIMIT);
-    doSearch();
+    loadRecords();
   }
 
   function nextPage() {
     recOffset += LIMIT;
-    doSearch();
+    loadRecords();
   }
 
   function addPanel() {
@@ -136,6 +250,8 @@
     newLead = '';
   }
 </script>
+
+<svelte:window on:click={closeAutoMenu} />
 
 {#if !configLoaded}
   <div class="loading-msg">Loading configuration…</div>
@@ -181,10 +297,14 @@
     <div class="ctrl-group">
       <label for="rec-search">Record</label>
       <div class="rec-search-wrap">
-        <input id="rec-search" type="text" placeholder="Search records…"
+        <button class="rec-step" on:click={() => stepRecord(-1)} disabled={!canPrev}
+          title="Previous record" aria-label="Previous record">◀</button>
+        <input id="rec-search" type="text" placeholder="Search or browse records…"
           bind:value={recQuery} on:input={onRecInput}
           on:blur={() => setTimeout(() => recOpen = false, 200)}
-          on:focus={() => { if (recResults.length) recOpen = true; }}>
+          on:focus={onRecFocus}>
+        <button class="rec-step" on:click={() => stepRecord(1)} disabled={!canNext}
+          title="Next record" aria-label="Next record">▶</button>
         {#if recLoading}
           <span class="rec-spinner">⌛</span>
         {/if}
@@ -199,7 +319,8 @@
             </div>
           </div>
           {#each recResults as r}
-            <button class="rec-item" on:mousedown={(e) => { e.preventDefault(); selectRecord(r); }}>{r}</button>
+            <button class="rec-item" title={r}
+              on:mousedown={(e) => { e.preventDefault(); selectRecord(r); }}>{r}</button>
           {/each}
         </div>
       {/if}
@@ -215,8 +336,48 @@
       </select>
     </div>
 
+    <div class="ctrl-group compare-ctrl">
+      <span class="ctrl-label">Record changes</span>
+      <label class="toggle" title="Keep existing panels when a new record is selected">
+        <input type="checkbox" checked={$keepPanels} on:change={onKeepPanelsChange}>
+        Keep lead panels
+      </label>
+    </div>
+
+    <div class="ctrl-group auto-dropdown">
+      <span class="ctrl-label">Auto-populate</span>
+      <button type="button" class="auto-summary" class:active={$autoPopulate}
+        on:click={() => autoOpen = !autoOpen} aria-expanded={autoOpen}>
+        <span>{$autoPopulate ? 'On' : 'Off'}</span>
+        <span class="auto-caret">▾</span>
+      </button>
+      {#if autoOpen}
+        <div class="auto-menu" bind:this={autoMenuEl}>
+          <label class="toggle auto-enable">
+            <input type="checkbox" checked={$autoPopulate} on:change={onAutoPopulateChange}>
+            Enable auto-populate
+          </label>
+          <div class="menu-sep"></div>
+          <label class="lead-check lead-all">
+            <input type="checkbox" checked={allAutoLeads} on:change={onAllAutoLeadsChange}>
+            All
+          </label>
+          <div class="lead-checks">
+            {#each [['I', 'I'], ['II', 'II'], ['III', 'III'], ['aVR', 'aVR'], ['aVL', 'aVL'], ['aVF', 'aVF'], ['precordial', 'V1–V6']] as [key, label]}
+              <label class="lead-check">
+                <input type="checkbox" checked={$autoLeads[key]}
+                  on:change={(e) => onAutoLeadChange(key, e.currentTarget.checked)}>
+                {label}
+              </label>
+            {/each}
+          </div>
+        </div>
+      {/if}
+    </div>
+
+
     <div class="ctrl-group dir-ctrl">
-      <label>Data Folder</label>
+      <span class="ctrl-label">Data Folder</span>
       <span class="dir-display" title={currentDataDir}>{currentDataDir}</span>
     </div>
   </div>
@@ -264,10 +425,14 @@
   }
   .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin-bottom: 8px; }
   .ctrl-group { display: flex; flex-direction: column; gap: 3px; position: relative; }
-  .ctrl-group label { font-size: 11px; font-weight: 600; color: #666; text-transform: uppercase; letter-spacing: 0.5px; }
-  .ctrl-group select, .ctrl-group input {
+  .ctrl-group label, .ctrl-group .ctrl-label { font-size: 11px; font-weight: 600; color: #666; text-transform: uppercase; letter-spacing: 0.5px; }
+  .ctrl-group select, .ctrl-group input:not([type="checkbox"]) {
     padding: 5px 8px; border: 1px solid #ccc; border-radius: 4px;
     font-size: 13px; min-width: 220px; background: white;
+  }
+  .ctrl-group input[type="checkbox"] {
+    min-width: 0; width: auto; padding: 0; margin: 0;
+    border: none; background: transparent; accent-color: #1f77b4;
   }
   .ctrl-group select { min-width: 100px; }
   .dir-ctrl { margin-left: auto; }
@@ -277,7 +442,14 @@
     padding: 5px 0;
   }
   .rec-search-wrap { display: flex; align-items: center; gap: 4px; }
-  .rec-search-wrap input { min-width: 280px; }
+  .rec-search-wrap input { min-width: 392px; }
+  .rec-step {
+    padding: 5px 8px; border: 1px solid #ccc; border-radius: 4px;
+    background: white; color: #333; cursor: pointer; font-size: 12px;
+    line-height: 1.2;
+  }
+  .rec-step:hover:not(:disabled) { background: #eef6ff; border-color: #1f77b4; }
+  .rec-step:disabled { opacity: 0.35; cursor: default; }
   .rec-spinner { font-size: 14px; }
   .rec-dropdown {
     position: absolute; top: 100%; left: 0; right: 0; z-index: 100;
@@ -298,9 +470,37 @@
   .page-btn:hover { background: #eee; }
   .page-btn:disabled { opacity: 0.3; cursor: default; }
   .rec-item {
-    display: block; width: 100%; text-align: left; padding: 5px 10px;
-    border: none; background: none; cursor: pointer; font-size: 12px;
-    font-family: monospace;
+    display: block; width: 100%; text-align: left; border: none; background: white;
+    padding: 5px 10px; font-size: 11px; font-family: monospace; cursor: pointer;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
-  .rec-item:hover { background: #f0f7ff; }
+  .rec-item:hover { background: #eef6ff; }
+  .toggle, .lead-check {
+    display: inline-flex; align-items: center; gap: 4px;
+    font-size: 12px; color: #444; white-space: nowrap;
+  }
+  .compare-ctrl .toggle { padding: 5px 0; }
+  .auto-dropdown { position: relative; }
+  .auto-summary {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    min-width: 92px; padding: 5px 8px; border: 1px solid #ccc; border-radius: 4px;
+    background: white; color: #333; font-size: 13px; cursor: pointer;
+  }
+  .auto-summary.active { border-color: #1f77b4; background: #f0f7ff; color: #1f77b4; }
+  .auto-caret { font-size: 10px; color: #777; }
+  .auto-menu {
+    position: absolute; top: 100%; left: 0; z-index: 200;
+    margin-top: 3px; padding: 9px; min-width: 250px;
+    background: white; border: 1px solid #ccc; border-radius: 4px;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+  }
+  .auto-enable { padding-bottom: 6px; font-weight: 600; }
+  .menu-sep { border-top: 1px solid #eee; margin: 4px 0 7px; }
+  .lead-all { display: flex; padding-bottom: 5px; font-weight: 600; }
+  .lead-checks {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px 10px;
+  }
+  .lead-check { font-size: 11px; }
+  .lead-check input, .toggle input { margin: 0; }
 </style>

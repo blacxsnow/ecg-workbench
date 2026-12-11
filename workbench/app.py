@@ -239,6 +239,8 @@ def main():
     parser.add_argument('-d', '--data-dir', dest='data_dir_opt', default=None,
                         help='Directory containing ECG datasets')
     parser.add_argument('--port', type=int, default=5000, help='Server port (default: 5000)')
+    parser.add_argument('--host', default='127.0.0.1',
+                        help='Bind address (default: 127.0.0.1; use 0.0.0.0 to expose)')
     args = parser.parse_args()
 
     data_dir = args.data_dir or args.data_dir_opt
@@ -260,10 +262,10 @@ def main():
         print('Pass --data-dir /path/to/ecg_data or set ECG_DATA_DIR.')
 
     if os.environ.get('USE_FLASK'):
-        app.run(host='0.0.0.0', port=args.port, debug=False, threaded=True)
+        app.run(host=args.host, port=args.port, debug=False, threaded=True)
     else:
         from waitress import serve
-        serve(app, host='0.0.0.0', port=args.port, threads=8)
+        serve(app, host=args.host, port=args.port, threads=8)
 
 
 if __name__ == '__main__':

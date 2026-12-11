@@ -117,6 +117,8 @@
         anchor: `x${suffix}`,
         title: '',
         zeroline: true,
+        zerolinecolor: '#cccccc',
+        zerolinewidth: 1,
         showgrid: true,
         gridcolor: '#eee',
       };
