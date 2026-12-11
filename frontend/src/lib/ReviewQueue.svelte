@@ -313,6 +313,7 @@
         {#if leadStats.augmented}<span class="total augmented">Aug {(leadStats.augmented || 0).toLocaleString()}</span>{/if}
         {#if leadStats.auto_screened}<span class="total auto">Auto {(leadStats.auto_screened || 0).toLocaleString()}</span>{/if}
       </div>
+      <span class="policy-note" title="Training is opt-in: a queue record is used only after an explicit INCLUDE; undecided records stay evaluation-only.">INCLUDE-only training</span>
       <span class="save-status" title={decisionsPath ? `Written immediately to ${decisionsPath}` : 'Decisions are written immediately'}>auto-saved</span>
       <a class="review-export" href="/api/review/leads/export" download title="Download lead decisions as CSV">Export leads</a>
       <a class="review-export" href="/api/review/export" download title="Download reviewed/skipped state as CSV">Status</a>
@@ -477,6 +478,11 @@
   .total.proposed { background: #fff8e1; color: #a66a00; }
   .total.augmented { background: #e3f2fd; color: #1565c0; }
   .total.auto { background: #eceff1; color: #37474f; }
+  .policy-note {
+    font-size: 10px; color: #8a5a00; background: #fff8e1;
+    border: 1px solid #f0e0b0; padding: 1px 6px; border-radius: 8px;
+    white-space: nowrap;
+  }
   .save-status {
     font-size: 10px; color: #2e7d32; background: #e8f5e9;
     padding: 1px 6px; border-radius: 8px; white-space: nowrap;

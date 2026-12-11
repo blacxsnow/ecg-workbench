@@ -60,7 +60,8 @@ A review queue is a CSV with at least `db` and `record` columns. Optional
 columns are `lead`, `lead_index`, `review_segment`, `window_start_s`,
 `raw_duration_s`, `audit_window`, `flagged_leads`, `flagged_lead_indices`,
 `flatline_leads`, `flags`, `priority`, `dataset`, `record_uid`, `max_p2p`,
-`max_abs`, `rail_samples` and `nonfinite_samples`.
+`max_abs`, `units`, `rail_run_max`, `rail_position_s`, `rail_rule`,
+`rail_samples` and `nonfinite_samples`.
 
 When `review_segment` is present, selecting the queue row opens that 10 s
 segment instead of segment 0. This is essential for long records whose audit
@@ -77,6 +78,10 @@ The queue records one binary decision per lead:
 
 - **INCLUDE** — use the lead.
 - **EXCLUDE** — do not use the native lead.
+
+Training is opt-in: a queue record is used only after an explicit **INCLUDE**.
+Records with no decision remain evaluation-only until flagged; the header shows
+`INCLUDE-only training` as a reminder.
 
 Keyboard: `i` include, `e` exclude, `u` undo, `n` / `p` move without deciding.
 
