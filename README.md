@@ -80,9 +80,15 @@ The queue records one binary decision per lead:
 
 Keyboard: `i` include, `e` exclude, `u` undo, `n` / `p` move without deciding.
 
-Decisions are stored in `~/.config/ecg-workbench/lead_decisions.json`
-(override with `--lead-decisions`). **Export leads** downloads the decision
-CSV; **Export status** downloads the record-level review state.
+Decisions are written immediately to
+`~/.config/ecg-workbench/lead_decisions.json` (override with
+`--lead-decisions`); no separate save step is required. The queue shows
+**auto-saved**. Rows whose audit flag is record-level receive a stable default
+review lead (`II` for standard 12-lead datasets, `II` index 6 for IKEM, first
+lead for MIT-BIH), and existing decisions are retained and displayed after
+changing dataset filters. **Hide done** hides reviewed rows, not decisions.
+**Export leads** downloads the decision CSV; **Export status** downloads the
+record-level review state.
 
 ### Double-layer validation
 
