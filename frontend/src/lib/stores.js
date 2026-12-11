@@ -2,6 +2,8 @@ import { writable } from 'svelte/store';
 
 export const db = writable('');
 export const record = writable('');
+export const dataDir = writable('');
+export const showDiagnosis = writable(false);
 
 export const dbs = writable([]);
 export const records = writable([]);

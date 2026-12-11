@@ -2,26 +2,22 @@
   import Controls from './lib/Controls.svelte';
   import LeadPanel from './lib/LeadPanel.svelte';
   import DiagnosisPanel from './lib/DiagnosisPanel.svelte';
-  import { panels } from './lib/stores.js';
-
-  let showDiagnosis = false;
+  import { panels, dataDir, showDiagnosis } from './lib/stores.js';
 </script>
 
 <header>
+  <div class="data-dir-line" title={$dataDir || 'No data folder selected'}>
+    📁 {$dataDir || 'No data folder selected'}
+  </div>
   <h1>ECG Workbench</h1>
   <Controls />
 </header>
 
 <main>
-  <div class="diag-toggle-row">
-    <label class="diag-toggle">
-      <input type="checkbox" bind:checked={showDiagnosis}>
-      Show diagnosis
-    </label>
-  </div>
-
-  {#if showDiagnosis}
-    <DiagnosisPanel />
+  {#if $showDiagnosis}
+    <div class="diagnosis-card">
+      <DiagnosisPanel />
+    </div>
   {/if}
 
   <div class="panels">
@@ -45,26 +41,27 @@
   }
   header h1 { font-size: 18px; margin-bottom: 12px; color: #1a1a2e; }
   .panels { margin-bottom: 8px; }
-  .diag-toggle-row {
+  .data-dir-line {
+    font-size: 11px;
+    color: #888;
+    font-family: monospace;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    margin-bottom: 4px;
+  }
+  .diagnosis-card {
+    width: 460px;
+    max-width: 100%;
+    height: 180px;
+    overflow-y: auto;
+    margin-left: auto;
     margin-bottom: 8px;
-    display: flex;
-    justify-content: flex-start;
-  }
-  .diag-toggle {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 12px;
-    color: #444;
     background: white;
-    border: 1px solid #d0d0d0;
-    border-radius: 6px;
-    padding: 5px 10px;
-    box-shadow: 0 1px 3px rgba(0,0,0,0.05);
-    cursor: pointer;
-    user-select: none;
+    border-radius: 8px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.1);
   }
-  .diag-toggle input { accent-color: #1f77b4; }
   .empty-state {
     text-align: center; padding: 40px 20px; color: #999; font-size: 14px;
     background: white; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.05);

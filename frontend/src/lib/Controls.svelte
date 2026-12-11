@@ -4,14 +4,13 @@
   import {
     db, record, leads,
     leadSources, allSources, panels, enabledSources,
-    keepPanels, autoPopulate, autoLeads
+    keepPanels, autoPopulate, autoLeads, dataDir, showDiagnosis
   } from './stores.js';
 
   let dbList = [];
   let newLead = '';
   let panelIdCounter = 0;
   let configLoaded = false;
-  let currentDataDir = '';
   let newDataDir = '';
   let configError = '';
   let configLoading = false;
@@ -51,7 +50,7 @@
   async function loadConfig() {
     try {
       const cfg = await api.config();
-      currentDataDir = cfg.data_dir;
+      $dataDir = cfg.data_dir;
       configLoaded = true;
       if (cfg.dataset_count > 0) {
         await loadDbs();
@@ -71,7 +70,7 @@
     configError = '';
     try {
       const result = await api.setConfig(newDataDir.trim());
-      currentDataDir = result.data_dir;
+      $dataDir = result.data_dir;
       newDataDir = '';
       $db = '';
       $record = '';
@@ -259,7 +258,7 @@
   <div class="no-data">
     <div class="no-data-icon">📂</div>
     <h3>No ECG datasets found</h3>
-    <p class="no-data-dir">Current folder: <code>{currentDataDir || '(not set)'}</code></p>
+    <p class="no-data-dir">Current folder: <code>{$dataDir || '(not set)'}</code></p>
     <p>Enter the path to a folder containing ECG datasets:</p>
     <div class="dir-input-row">
       <input type="text" placeholder="/path/to/ecg_data"
@@ -376,9 +375,12 @@
     </div>
 
 
-    <div class="ctrl-group dir-ctrl">
-      <span class="ctrl-label">Data Folder</span>
-      <span class="dir-display" title={currentDataDir}>{currentDataDir}</span>
+    <div class="ctrl-group diag-ctrl">
+      <span class="ctrl-label">Diagnosis</span>
+      <label class="toggle" title="Show or hide the diagnosis panel">
+        <input type="checkbox" bind:checked={$showDiagnosis}>
+        Show diagnosis
+      </label>
     </div>
   </div>
 {/if}
@@ -435,12 +437,7 @@
     border: none; background: transparent; accent-color: #1f77b4;
   }
   .ctrl-group select { min-width: 100px; }
-  .dir-ctrl { margin-left: auto; }
-  .dir-display {
-    font-size: 11px; color: #888; font-family: monospace;
-    max-width: 250px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    padding: 5px 0;
-  }
+  .diag-ctrl { margin-left: auto; }
   .rec-search-wrap { display: flex; align-items: center; gap: 4px; }
   .rec-search-wrap input { min-width: 392px; }
   .rec-step {
