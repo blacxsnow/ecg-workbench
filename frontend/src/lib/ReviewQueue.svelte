@@ -391,8 +391,9 @@
               {#each row.flag_list as item}<span class="flag-chip">{item}</span>{/each}
             </span>
             <span class="review-metrics">
-              {#if row.max_p2p !== ''}<span>P2P {metric(row.max_p2p)}</span>{/if}
+              {#if row.max_p2p !== ''}<span>P2P {metric(row.max_p2p)}{row.units ? ` ${row.units}` : ''}</span>{/if}
               {#if row.lead}<span>lead {row.lead}</span>{/if}
+              {#if row.rail_run_max}<span>run {row.rail_run_max}{row.rail_position_s ? ` @ ${row.rail_position_s}s` : ''}</span>{/if}
               {#if Number(row.review_segment) > 0}<span>seg {row.review_segment} ({row.window_start_s}s)</span>{/if}
             </span>
             <span class="review-state">

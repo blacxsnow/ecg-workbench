@@ -51,6 +51,16 @@ class ISPAdapter(DatasetAdapter):
 
     def load_signal(self, record):
         sig, fields = wfdb.rdsamp(str(self.path / record))
+        units = list(fields.get('units') or [])
+        if units and str(units[0]).strip().lower() == 'mkv':
+            # ISP stores microvolts under the non-standard label "mkv".
+            # Normalise to millivolts for display and downstream use.
+            sig = np.asarray(sig, dtype=np.float64) / 1000.0
+            fields = dict(fields)
+            fields['units'] = ['mV'] * len(units)
+            comments = list(fields.get('comments') or [])
+            comments.append('ISP mkv converted to mV (1 mkv = 1 uV)')
+            fields['comments'] = comments
         return sig, fields
 
     def load_annotations(self, record):

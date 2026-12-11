@@ -121,7 +121,9 @@ that use `.hea`, `.dat`, `.mat` files with associated annotation files
 Dataset discovery is automatic — the application scans the data directory and
 detects supported formats without requiring configuration. IKEM 1.0.0 is read
 lazily from HDF5; its int16 tracings are converted to mV using the 4.88 µV/LSB
-scale. The chart y-axis uses the adapter-reported units (`mV`, `mkv`, etc.).
+scale. ISP's non-standard `mkv` unit is microvolts and is normalized to mV
+(`/1000`) before display. The chart y-axis uses the adapter-reported units
+(`mV`).
 
 ## Tested Datasets
 
