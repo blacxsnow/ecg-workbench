@@ -27,7 +27,12 @@
   let recLoadSeq = 0;
   let recStepping = false;
   let recInputEl;
+  let recWidthPx = 240;
+  let recWidthByDb = {};
   let flagSaving = false;
+  const REC_WIDTH_MIN = 240;
+  const REC_WIDTH_MAX = 560;
+  const REC_WIDTH_PADDING = 30;
   let flagError = '';
   let recordRequestSeq = 0;
   let autoOpen = false;
@@ -114,6 +119,7 @@
     clearTimeout(recBlurTimer);
     recTimer = null;
     recBlurTimer = null;
+    recWidthPx = recWidthByDb[$db] || REC_WIDTH_MIN;
     recQuery = '';
     recFilter = '';
     recResults = [];
@@ -224,8 +230,37 @@
       recResults = res.records;
       recTotal = res.total;
       recOpen = recResults.length > 0;
+      updateRecWidth(recResults);
     } finally {
       if (seq === recLoadSeq) recLoading = false;
+    }
+  }
+
+  function updateRecWidth(names) {
+    if (!$db || !names || !names.length) return;
+    let longest = 'Search or browse records…';
+    for (const name of names) {
+      if (name && name.length > longest.length) longest = name;
+    }
+
+    let textWidth;
+    if (recInputEl) {
+      const style = getComputedStyle(recInputEl);
+      const ctx = document.createElement('canvas').getContext('2d');
+      ctx.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      textWidth = ctx.measureText(longest).width;
+    } else {
+      textWidth = longest.length * 8;
+    }
+
+    const measured = Math.max(
+      REC_WIDTH_MIN,
+      Math.min(REC_WIDTH_MAX, Math.ceil(textWidth) + REC_WIDTH_PADDING)
+    );
+    const cached = recWidthByDb[$db] || 0;
+    if (measured > cached) {
+      recWidthByDb = { ...recWidthByDb, [$db]: measured };
+      recWidthPx = measured;
     }
   }
 
@@ -410,6 +445,7 @@
           title="Previous record" aria-label="Previous record">◀</button>
         <input id="rec-search" type="text" placeholder="Search or browse records…"
           bind:this={recInputEl} bind:value={recQuery} title={recQuery}
+          style="width:{recWidthPx}px"
           on:input={onRecInput}
           on:blur={onRecBlur}
           on:focus={onRecFocus}>
@@ -574,10 +610,10 @@
   }
   .ctrl-group select { min-width: 100px; }
   .diag-ctrl { margin-left: auto; }
-  .record-ctrl { flex: 1 1 420px; min-width: 420px; }
-  .rec-search-wrap { display: flex; align-items: center; gap: 4px; width: 100%; }
+  .record-ctrl { flex: 0 0 auto; }
+  .rec-search-wrap { display: flex; align-items: center; gap: 4px; }
   .ctrl-group .rec-search-wrap input {
-    flex: 1 1 auto; min-width: 420px; width: 100%;
+    flex: 0 0 auto; min-width: 240px; width: 240px;
   }
   .rec-position {
     margin-left: 6px;
