@@ -29,6 +29,7 @@
   let validationMessage = '';
   let validationOk = true;
   let listEl;
+  let decisionsPath = '';
 
   $: currentKey = $db && $record ? `${$db}::${$record}` : '';
   $: currentRow = rows.find(row => `${row.db}::${row.record}` === currentKey);
@@ -111,6 +112,7 @@
       total = data.total || 0;
       stats = data.stats || {};
       leadStats = data.lead_stats || {};
+      decisionsPath = data.lead_decisions_path || decisionsPath;
       facets = data.facets || { datasets: [], flags: [] };
       if (configured && rows.length === 0 && total > 0 && offset >= total) {
         offset = Math.max(0, Math.floor((total - 1) / LIMIT) * LIMIT);
@@ -217,6 +219,7 @@
         mark_reviewed: true,
       });
       const entry = response.entry || {};
+      if (response.lead_decisions_path) decisionsPath = response.lead_decisions_path;
       applyLocalDecision(response.decision, response.confirmed, entry);
       const statsResponse = await api.reviewStats();
       if (statsResponse.configured) {
@@ -310,6 +313,7 @@
         {#if leadStats.augmented}<span class="total augmented">Aug {(leadStats.augmented || 0).toLocaleString()}</span>{/if}
         {#if leadStats.auto_screened}<span class="total auto">Auto {(leadStats.auto_screened || 0).toLocaleString()}</span>{/if}
       </div>
+      <span class="save-status" title={decisionsPath ? `Written immediately to ${decisionsPath}` : 'Decisions are written immediately'}>auto-saved</span>
       <a class="review-export" href="/api/review/leads/export" download title="Download lead decisions as CSV">Export leads</a>
       <a class="review-export" href="/api/review/export" download title="Download reviewed/skipped state as CSV">Status</a>
     </div>
@@ -472,6 +476,10 @@
   .total.proposed { background: #fff8e1; color: #a66a00; }
   .total.augmented { background: #e3f2fd; color: #1565c0; }
   .total.auto { background: #eceff1; color: #37474f; }
+  .save-status {
+    font-size: 10px; color: #2e7d32; background: #e8f5e9;
+    padding: 1px 6px; border-radius: 8px; white-space: nowrap;
+  }
   .review-export { font-size: 11px; color: #1f77b4; text-decoration: none; }
   .review-export:hover { text-decoration: underline; }
   .review-filters {

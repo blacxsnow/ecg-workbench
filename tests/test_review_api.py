@@ -142,3 +142,55 @@ def test_lead_decision_validation(client):
         json={"db": "chapman", "record": "x", "lead": "V6", "decision": "approved"},
     )
     assert response.status_code == 400
+
+
+def test_default_review_lead_finds_saved_lead_decision(tmp_path, monkeypatch):
+    queue = tmp_path / "queue.csv"
+    status = tmp_path / "status.json"
+    leads = tmp_path / "leads.json"
+    rows = [
+        {
+            "db": "georgia",
+            "record": "g1/E00001",
+            "lead": "II",
+            "lead_index": "1",
+            "lead_default": "true",
+            "dataset": "cohort",
+            "record_uid": "challenge:georgia/g1/E00001",
+            "flags": "outlier_median_rms",
+            "priority": "0",
+        },
+    ]
+    with queue.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+
+    monkeypatch.setenv("ECG_REVIEW_QUEUE", str(queue))
+    monkeypatch.setenv("ECG_REVIEW_STATUS", str(status))
+    monkeypatch.setenv("ECG_LEAD_DECISIONS", str(leads))
+    review._QUEUE_CACHE.clear()
+    review._DECISION_CACHE.clear()
+
+    with app.test_client() as test_client:
+        response = test_client.post(
+            "/api/review/lead",
+            json={
+                "db": "georgia",
+                "record": "g1/E00001",
+                "lead": "I",
+                "lead_index": 0,
+                "flags": "outlier_median_rms",
+                "decision": "include",
+            },
+        )
+        assert response.status_code == 200
+
+        payload = test_client.get("/api/review?db=georgia&limit=10").get_json()
+        row = payload["rows"][0]
+        assert row["lead_decision"] == "include"
+        assert row["lead"] == "I"
+        assert row["lead_index"] == 0
+
+    review._QUEUE_CACHE.clear()
+    review._DECISION_CACHE.clear()

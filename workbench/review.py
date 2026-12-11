@@ -136,6 +136,7 @@ def _normalise_row(row: dict[str, str], index: int) -> dict[str, object] | None:
         "window_start_s": row.get("window_start_s") or "",
         "raw_duration_s": row.get("raw_duration_s") or "",
         "audit_window": (row.get("audit_window") or "").strip(),
+        "lead_default": _truthy(row.get("lead_default")),
         "priority": _truthy(row.get("priority")),
         "max_p2p": row.get("max_p2p") or "",
         "max_abs": row.get("max_abs") or "",
@@ -472,6 +473,51 @@ def set_lead_decision(
     return data
 
 
+def build_record_decision_index(
+    decisions: dict[str, dict[str, object]],
+) -> dict[tuple[str, str], list[dict[str, object]]]:
+    """Group decisions by (db, record) once per request."""
+    index: dict[tuple[str, str], list[dict[str, object]]] = {}
+    for key, entry in decisions.items():
+        parts = key.split("::", 2)
+        if len(parts) != 3:
+            continue
+        index.setdefault((parts[0], parts[1]), []).append(entry)
+    for items in index.values():
+        items.sort(
+            key=lambda item: (
+                str(item.get("updated_at") or ""),
+                int(item.get("lead_index") or 0),
+            )
+        )
+    return index
+
+
+def decision_entry_for_row(
+    row: dict[str, object],
+    decisions: dict[str, dict[str, object]] | None = None,
+    record_index: dict[tuple[str, str], list[dict[str, object]]] | None = None,
+) -> dict[str, object] | None:
+    """Resolve a row's decision, including record-level default-lead rows."""
+    if decisions is None:
+        decisions = lead_decision_entries()
+    key = _lead_key(
+        str(row["db"]),
+        str(row["record"]),
+        str(row.get("lead") or ""),
+        row.get("lead_index"),
+    )
+    entry = decisions.get(key)
+    if entry is not None or not row.get("lead_default"):
+        return entry
+    if record_index is None:
+        record_index = build_record_decision_index(decisions)
+    candidates = record_index.get(
+        (str(row["db"]), str(row["record"])), []
+    )
+    return candidates[-1] if candidates else None
+
+
 def lead_decision_rows(
     data: dict[str, object] | None = None,
 ) -> list[dict[str, object]]:
@@ -502,11 +548,14 @@ def filter_queue(
     lead_status: str = "",
     special: str = "",
     decisions: dict[str, dict[str, object]] | None = None,
+    record_index: dict[tuple[str, str], list[dict[str, object]]] | None = None,
 ) -> list[dict[str, object]]:
     if statuses is None:
         statuses = status_map()
     if decisions is None:
         decisions = lead_decision_entries()
+    if record_index is None:
+        record_index = build_record_decision_index(decisions)
     query = q.strip().lower()
     selected: list[dict[str, object]] = []
     for row in rows:
@@ -522,13 +571,7 @@ def filter_queue(
         if status and status != "unreviewed" and state != status:
             continue
 
-        key = _lead_key(
-            str(row["db"]),
-            str(row["record"]),
-            str(row.get("lead") or ""),
-            row.get("lead_index"),
-        )
-        entry = decisions.get(key)
+        entry = decision_entry_for_row(row, decisions, record_index)
         decision = str(entry.get("decision") or "") if entry else ""
         augmented = bool(entry.get("augmented")) if entry else False
         confirmed = bool(entry.get("confirmed")) if entry else False
@@ -572,9 +615,12 @@ def filter_queue(
 def lead_stats(
     rows: list[dict[str, object]],
     decisions: dict[str, dict[str, object]] | None = None,
+    record_index: dict[tuple[str, str], list[dict[str, object]]] | None = None,
 ) -> dict[str, object]:
     if decisions is None:
         decisions = lead_decision_entries()
+    if record_index is None:
+        record_index = build_record_decision_index(decisions)
 
     counts = {
         "total": len(rows),
@@ -598,13 +644,7 @@ def lead_stats(
     }
 
     for row in rows:
-        key = _lead_key(
-            str(row["db"]),
-            str(row["record"]),
-            str(row.get("lead") or ""),
-            row.get("lead_index"),
-        )
-        entry = decisions.get(key)
+        entry = decision_entry_for_row(row, decisions, record_index)
         decision = str(entry.get("decision") or "") if entry else ""
         augmented = bool(entry.get("augmented")) if entry else False
         confirmed = bool(entry.get("confirmed")) if entry else False

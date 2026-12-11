@@ -17,6 +17,8 @@ from workbench.config import get_data_dir, SEGMENT_SEC
 from workbench.discover import discover_datasets
 from workbench.flags import flags_path, load_flags, set_flag
 from workbench.review import (
+    build_record_decision_index,
+    decision_entry_for_row,
     filter_queue,
     lead_decision_entries,
     lead_decision_rows,
@@ -186,6 +188,7 @@ def _queue_payload():
 @app.route('/api/review')
 def api_review():
     path, rows, statuses, _, decisions = _queue_payload()
+    record_index = build_record_decision_index(decisions)
     configured = bool(path and path.is_file())
     if not configured:
         return jsonify({
@@ -231,19 +234,19 @@ def api_review():
         lead_status=(request.args.get('lead_status') or '').strip(),
         special=(request.args.get('special') or '').strip(),
         decisions=decisions,
+        record_index=record_index,
     )
     page = []
     for row in selected[offset:offset + limit]:
         state = statuses.get(f"{row['db']}::{row['record']}", '')
-        key = lead_key(
-            str(row['db']),
-            str(row['record']),
-            str(row.get('lead') or ''),
-            row.get('lead_index'),
-        )
-        entry = decisions.get(key) or {}
+        entry = decision_entry_for_row(row, decisions, record_index)
+        page_row = {**row}
+        if entry is not None and row.get('lead_default'):
+            page_row['lead'] = entry.get('lead', row.get('lead', ''))
+            page_row['lead_index'] = entry.get('lead_index', row.get('lead_index'))
+        entry = entry or {}
         page.append({
-            **row,
+            **page_row,
             'review_status': state,
             'reviewed': state == 'reviewed',
             'skipped': state == 'skipped',
@@ -265,7 +268,7 @@ def api_review():
         'limit': limit,
         'rows': page,
         'stats': queue_stats(rows, statuses),
-        'lead_stats': lead_stats(rows, decisions),
+        'lead_stats': lead_stats(rows, decisions, record_index),
         'facets': queue_facets(rows),
     })
 
@@ -273,13 +276,14 @@ def api_review():
 @app.route('/api/review/stats')
 def api_review_stats():
     path, rows, statuses, _, decisions = _queue_payload()
+    record_index = build_record_decision_index(decisions)
     return jsonify({
         'configured': bool(path and path.is_file()),
         'queue_path': str(path) if path else '',
         'status_path': str(review_status_path()),
         'lead_decisions_path': str(lead_decisions_path()),
         'stats': queue_stats(rows, statuses),
-        'lead_stats': lead_stats(rows, decisions),
+        'lead_stats': lead_stats(rows, decisions, record_index),
     })
 
 
