@@ -57,9 +57,14 @@ python -m workbench.app
 ## Review queues
 
 A review queue is a CSV with at least `db` and `record` columns. Optional
-columns are `lead`, `lead_index`, `flagged_leads`, `flagged_lead_indices`,
-`flags`, `priority`, `dataset`, `record_uid`, `max_p2p`, `max_abs`,
-`rail_samples` and `nonfinite_samples`.
+columns are `lead`, `lead_index`, `review_segment`, `window_start_s`,
+`raw_duration_s`, `audit_window`, `flagged_leads`, `flagged_lead_indices`,
+`flatline_leads`, `flags`, `priority`, `dataset`, `record_uid`, `max_p2p`,
+`max_abs`, `rail_samples` and `nonfinite_samples`.
+
+When `review_segment` is present, selecting the queue row opens that 10 s
+segment instead of segment 0. This is essential for long records whose audit
+window is the centre of the recording or a specific anomaly segment.
 
 ```bash
 python -m workbench.app -d /path/to/ecg_data \

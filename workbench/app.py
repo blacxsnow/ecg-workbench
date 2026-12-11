@@ -283,7 +283,10 @@ def api_review_stats():
     })
 
 
-def _validate_lead_decision(db, record, lead, lead_index, flags):
+def _validate_lead_decision(
+    db, record, lead, lead_index, flags, segment=0,
+    rail_samples=0, max_abs_hint=None,
+):
     """First validation layer: re-check the flagged lead on the signal.
 
     Returns ``confirmed`` when every checked flag is reproduced,
@@ -315,12 +318,19 @@ def _validate_lead_decision(db, record, lead, lead_index, flags):
             'checks': {},
         }
 
-    values = np.asarray(sig[:, index], dtype=float)
+    full_values = np.asarray(sig[:, index], dtype=float)
     units_list = fields.get('units') or []
     units = str(units_list[index]).strip().lower() if index < len(units_list) else 'mv'
-    finite = np.isfinite(values)
-    finite_values = values[finite]
-    if finite_values.size == 0:
+    fs = float(fields.get('fs') or 0)
+    values = full_values
+    if segment and fs > 0:
+        segment_samples = int(round(fs * SEGMENT_SEC))
+        start = max(0, int(segment) * segment_samples)
+        values = values[start:start + segment_samples]
+
+    full_finite = np.isfinite(full_values)
+    full_finite_values = full_values[full_finite]
+    if full_finite_values.size == 0:
         flag_list = [item for item in (flags or '').split('|') if item]
         confirmed_nonfinite = 'nonfinite' in flag_list
         return {
@@ -335,21 +345,44 @@ def _validate_lead_decision(db, record, lead, lead_index, flags):
             'lead_index': index,
         }
 
-    p2p = float(np.ptp(finite_values))
-    max_abs = float(np.max(np.abs(finite_values)))
+    window_finite = np.isfinite(values)
+    window_finite_values = values[window_finite]
+    window_p2p = (
+        float(np.ptp(window_finite_values))
+        if window_finite_values.size else None
+    )
+    window_max_abs = (
+        float(np.max(np.abs(window_finite_values)))
+        if window_finite_values.size else None
+    )
+    full_p2p = float(np.ptp(full_finite_values))
+    full_max_abs = float(np.max(np.abs(full_finite_values)))
     is_mkv = units == 'mkv'
     low_limit = 50.0 if is_mkv else 0.05
     high_limit = 50000.0 if is_mkv else 20.0
     rail_limit = 50000.0 if is_mkv else 30.0
 
+    rail_confirmed = False
+    if not is_mkv and window_max_abs is not None:
+        if window_max_abs >= rail_limit:
+            rail_confirmed = True
+        elif rail_samples and max_abs_hint:
+            tolerance = max(1e-6, abs(float(max_abs_hint)) * 1e-3)
+            rail_confirmed = abs(window_max_abs - float(max_abs_hint)) <= tolerance
+
     checks = {
-        'flatline': p2p <= 1e-12,
-        'nonfinite': bool(not finite.all()),
-        'all_zero': bool(np.all(finite_values == 0.0)),
-        'low_amplitude': max_abs < low_limit,
-        'extreme_amplitude': p2p > high_limit,
+        # Local checks use the window shown in the viewer.
+        'flatline': window_p2p is not None and window_p2p <= 1e-12,
+        'nonfinite': bool(not window_finite.all()),
+        'all_zero': (
+            window_finite_values.size > 0
+            and bool(np.all(window_finite_values == 0.0))
+        ),
+        # Amplitude metrics are defined on the full record by the audit.
+        'low_amplitude': full_max_abs < low_limit,
+        'extreme_amplitude': full_p2p > high_limit,
         # 8-bit ISP units are unresolved; do not pretend to validate them.
-        'digital_rail': None if is_mkv else bool(np.any(np.abs(finite_values) >= rail_limit)),
+        'digital_rail': None if is_mkv else rail_confirmed,
     }
 
     flag_list = [item for item in (flags or '').split('|') if item]
@@ -361,8 +394,10 @@ def _validate_lead_decision(db, record, lead, lead_index, flags):
             'checks': checks,
             'units': units,
             'lead_index': index,
-            'p2p': p2p,
-            'max_abs': max_abs,
+            'p2p': full_p2p,
+            'max_abs': full_max_abs,
+            'window_p2p': window_p2p,
+            'window_max_abs': window_max_abs,
         }
 
     results = {item: checks[item] for item in checked}
@@ -386,8 +421,10 @@ def _validate_lead_decision(db, record, lead, lead_index, flags):
         'checks': results,
         'units': units,
         'lead_index': index,
-        'p2p': p2p,
-        'max_abs': max_abs,
+        'p2p': full_p2p,
+        'max_abs': full_max_abs,
+        'window_p2p': window_p2p,
+        'window_max_abs': window_max_abs,
     }
 
 
@@ -412,6 +449,22 @@ def api_review_lead():
     else:
         lead_index = None
 
+    try:
+        segment = int(body.get('segment') or 0)
+    except (TypeError, ValueError):
+        segment = 0
+    segment = max(0, segment)
+
+    try:
+        rail_samples = int(body.get('rail_samples') or 0)
+    except (TypeError, ValueError):
+        rail_samples = 0
+    max_abs_hint = body.get('max_abs')
+    try:
+        max_abs_hint = float(max_abs_hint) if max_abs_hint not in (None, '') else None
+    except (TypeError, ValueError):
+        max_abs_hint = None
+
     available = body.get('available_leads') or []
     flagged = body.get('flagged_leads') or []
     if not isinstance(available, list) or not isinstance(flagged, list):
@@ -424,7 +477,10 @@ def api_review_lead():
     checks = {}
 
     if decision == 'exclude':
-        validation = _validate_lead_decision(db, record, lead, lead_index, flags)
+        validation = _validate_lead_decision(
+            db, record, lead, lead_index, flags, segment,
+            rail_samples, max_abs_hint,
+        )
         auto_status = str(validation.get('auto_status') or 'unknown')
         auto_detail = str(validation.get('auto_detail') or '')
         checks = validation.get('checks') or {}
@@ -474,6 +530,7 @@ def api_review_lead():
         'record': record,
         'lead': lead,
         'lead_index': lead_index,
+        'segment': segment,
         'decision': decision,
         'confirmed': confirmed,
         'requires_confirmation': decision == 'exclude' and not confirmed,

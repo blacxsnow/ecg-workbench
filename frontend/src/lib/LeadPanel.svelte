@@ -5,9 +5,10 @@
 
   export let panelId;
   export let leadName;
+  export let startSegment = 0;
 
   let segmentData = null;
-  let segIndex = 0;
+  let segIndex = Number(startSegment) || 0;
   let totalSegs = 0;
   let loading = false;
   let error = '';
@@ -19,7 +20,7 @@
     const key = `${$db}::${$record}::${leadName}`;
     if (key !== loadedKey) {
       loadedKey = key;
-      segIndex = 0;
+      segIndex = Number(startSegment) || 0;
       loadSegment();
     }
   }

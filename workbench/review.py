@@ -127,6 +127,14 @@ def _normalise_row(row: dict[str, str], index: int) -> dict[str, object] | None:
         "flag_list": _split(flags),
         "flagged_leads": [item.strip() for item in _split(row.get("flagged_leads"))],
         "flagged_lead_indices": _split(row.get("flagged_lead_indices")),
+        "flatline_leads": [item.strip() for item in _split(row.get("flatline_leads"))],
+        "flatline_lead_indices": _split(row.get("flatline_lead_indices")),
+        "all_zero": _truthy(row.get("all_zero")),
+        "n_leads": row.get("n_leads") or "",
+        "review_segment": int(row["review_segment"]) if (row.get("review_segment") or "").isdigit() else 0,
+        "window_start_s": row.get("window_start_s") or "",
+        "raw_duration_s": row.get("raw_duration_s") or "",
+        "audit_window": (row.get("audit_window") or "").strip(),
         "priority": _truthy(row.get("priority")),
         "max_p2p": row.get("max_p2p") or "",
         "max_abs": row.get("max_abs") or "",
@@ -621,6 +629,9 @@ def lead_stats(
 
     counts["pending"] = counts["total"] - counts["decided"]
     counts["priority_pending"] = counts["priority_total"] - counts["priority_decided"]
+    counts["auto_screened"] = sum(
+        1 for entry in decisions.values() if entry.get("auto_screened")
+    )
     return counts
 
 

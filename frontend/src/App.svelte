@@ -30,7 +30,7 @@
 
   <div class="panels">
     {#each $panels as p (p.id)}
-      <LeadPanel panelId={p.id} leadName={p.lead} />
+      <LeadPanel panelId={p.id} leadName={p.lead} startSegment={p.startSegment ?? 0} />
     {/each}
   </div>
 

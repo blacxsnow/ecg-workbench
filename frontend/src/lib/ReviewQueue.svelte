@@ -125,6 +125,7 @@
       record: row.record,
       lead: row.lead,
       lead_index: row.lead_index,
+      segment: row.review_segment ?? 0,
       token: reviewToken,
     };
   }
@@ -184,7 +185,10 @@
         record: recordName,
         lead: activeLead,
         lead_index: activeLeadIndex,
+        segment: currentRow?.review_segment ?? 0,
         flags: currentRow?.flags || '',
+        rail_samples: currentRow?.rail_samples || 0,
+        max_abs: currentRow?.max_abs || '',
         record_uid: currentRow?.record_uid || '',
         dataset: currentRow?.dataset || '',
         available_leads: $leads,
@@ -285,6 +289,7 @@
         <span class="total exclude">Exc {(leadStats.exclude || 0).toLocaleString()}</span>
         {#if leadStats.proposed}<span class="total proposed">Prop {(leadStats.proposed || 0).toLocaleString()}</span>{/if}
         {#if leadStats.augmented}<span class="total augmented">Aug {(leadStats.augmented || 0).toLocaleString()}</span>{/if}
+        {#if leadStats.auto_screened}<span class="total auto">Auto {(leadStats.auto_screened || 0).toLocaleString()}</span>{/if}
       </div>
       <a class="review-export" href="/api/review/leads/export" download title="Download lead decisions as CSV">Export leads</a>
       <a class="review-export" href="/api/review/export" download title="Download reviewed/skipped state as CSV">Status</a>
@@ -365,6 +370,7 @@
             <span class="review-metrics">
               {#if row.max_p2p !== ''}<span>P2P {metric(row.max_p2p)}</span>{/if}
               {#if row.lead}<span>lead {row.lead}</span>{/if}
+              {#if Number(row.review_segment) > 0}<span>seg {row.review_segment} ({row.window_start_s}s)</span>{/if}
             </span>
             <span class="review-state">
               {#if row.lead_decision === 'include'}
@@ -394,6 +400,7 @@
         <span class="review-sep"></span>
         <span class="active-lead" title="The lead currently shown in the panel">
           {activeLead ? `Lead ${activeLead}` : 'No lead selected'}
+          {#if currentRow?.audit_window}<span class="audit-window">{currentRow.audit_window}{currentRow.review_segment > 0 ? ` · seg ${currentRow.review_segment}` : ''}</span>{/if}
           {#if activeAugmented}<span class="decision-chip augmented">AUGMENTED</span>{/if}
           {#if augmentable && activeDecision !== 'include'}<span class="augment-hint">reconstructable</span>{/if}
         </span>
@@ -445,6 +452,7 @@
   .total.exclude { background: #fdecea; color: #c62828; }
   .total.proposed { background: #fff8e1; color: #a66a00; }
   .total.augmented { background: #e3f2fd; color: #1565c0; }
+  .total.auto { background: #eceff1; color: #37474f; }
   .review-export { font-size: 11px; color: #1f77b4; text-decoration: none; }
   .review-export:hover { text-decoration: underline; }
   .review-filters {
@@ -529,6 +537,7 @@
   .review-range { font-size: 11px; color: #777; }
   .review-sep { width: 1px; height: 18px; background: #ddd; margin: 0 2px; }
   .active-lead { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: #555; }
+  .audit-window { font-size: 10px; color: #777; }
   .augment-hint { font-size: 10px; color: #1565c0; }
   .review-hint { margin-left: auto; font-size: 10px; color: #999; }
   @media (max-width: 1100px) {

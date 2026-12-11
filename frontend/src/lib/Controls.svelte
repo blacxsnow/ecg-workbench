@@ -219,7 +219,11 @@
     if (!lead) lead = findLead(available, 'II') || available[0];
     if (!lead) return;
     panelIdCounter++;
-    $panels = [{ id: panelIdCounter, lead }];
+    $panels = [{
+      id: panelIdCounter,
+      lead,
+      startSegment: Number(target.segment) || 0,
+    }];
   }
 
   function onKeepPanelsChange(event) {
