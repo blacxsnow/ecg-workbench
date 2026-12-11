@@ -39,15 +39,18 @@ python -m workbench.app
    the list and the ◀/▶ page controls to move through results. You do not need
    to know a filename in advance.
 4. Use the **◀ / ▶** buttons at the left and right of the record box to step to
-   the previous or next record directly.
+   the previous or next record directly. These quick steps always start with a
+   fresh lead layout (the current panels are dropped) so rapid stepping stays
+   responsive; this is noted by the small hint in the top-right of the header.
 5. Select a record and lead to view the signal.
 6. Toggle annotation sources on/off.
 7. The **Show diagnosis** toggle is in the controls row and is off by default;
    enabling it opens a fixed-size diagnosis card at the top right. The data
    folder is shown as a small line above the "ECG Workbench" title.
 8. Use multi-lead view by adding leads with the "Add Lead" control.
-9. Use **Keep lead panels** to preserve the current panel layout when switching records. When enabled, every current-record lead remains available in the Add Lead dropdown, even if that lead is already displayed; this allows duplicate panels for direct lead-to-lead comparison. Panels whose lead is absent from the new record show a clear "not available" message.
-10. Use the **Auto-populate** dropdown to create panels automatically for the selected lead groups (`All`, `I`, `II`, `III`, `aVR`, `aVL`, `aVF`, `V1–V6`). Auto-populate is applied when a record is selected and when the lead-group selection changes.
+9. Use **Keep leads across record changes** to preserve the current panel layout when switching records from the list. When enabled, every current-record lead remains available in the Add Lead dropdown, even if that lead is already displayed; this allows duplicate panels for direct lead-to-lead comparison. Panels whose lead is absent from the new record show a clear "not available" message. Quick ◀/▶ steps ignore this setting and reset the layout.
+10. Use the **Auto-populate** dropdown to create panels automatically for the selected lead groups (`All`, `I`, `II`, `III`, `aVR`, `aVL`, `aVF`, `V1–V6`). Auto-populate is enabled by default and can be turned off from the dropdown; it is applied when a record is selected and when the lead-group selection changes.
+11. Enable **Fast overview** in the Performance control for a static, downsampled, annotation-free rendering with zoom and hover disabled. It uses SVG instead of WebGL, so it avoids GPU/WebGL context pressure while scanning many leads; turn it off to restore the interactive charts.
 
 ## Supported ECG Formats
 

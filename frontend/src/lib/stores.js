@@ -5,6 +5,10 @@ export const record = writable('');
 export const dataDir = writable('');
 export const showDiagnosis = writable(false);
 
+// Fast overview renders a static, downsampled, annotation-free trace with an
+// SVG renderer (no WebGL context) for quick scanning across many panels.
+export const overviewMode = writable(false);
+
 export const dbs = writable([]);
 export const records = writable([]);
 export const leads = writable([]);
@@ -19,7 +23,7 @@ export const panels = writable([]);
 export const keepPanels = writable(false);
 
 // Auto-populate selected lead groups whenever a record is selected.
-export const autoPopulate = writable(false);
+export const autoPopulate = writable(true);
 export const autoLeads = writable({
   I: true,
   II: true,

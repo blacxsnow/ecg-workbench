@@ -95,13 +95,14 @@
     <button class="close-btn" on:click={close} title="Remove panel">×</button>
   </div>
   <div class="panel-chart">
-    {#if loading}
-      <div class="loading">Loading…</div>
-    {:else if segmentData}
+    {#if segmentData}
       <EcgChart data={segmentData} />
+    {/if}
+    {#if loading}
+      <div class="loading overlay">Loading…</div>
     {:else if error}
       <div class="loading error">{error}</div>
-    {:else}
+    {:else if !segmentData}
       <div class="loading">Select a lead to view ECG</div>
     {/if}
   </div>
@@ -199,6 +200,7 @@
     min-height: 0;
     display: flex;
     padding: 4px;
+    position: relative;
   }
   .panel-chart > .loading {
     flex: 1;
@@ -209,6 +211,13 @@
     color: #999;
     font-size: 13px;
     font-style: italic;
+  }
+  .panel-chart > .loading.overlay {
+    position: absolute;
+    inset: 0;
+    min-height: 0;
+    background: rgba(255, 255, 255, 0.82);
+    border-radius: 4px;
   }
   .panel-chart > .error {
     color: #c62828;

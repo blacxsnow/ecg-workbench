@@ -6,8 +6,13 @@
 </script>
 
 <header>
-  <div class="data-dir-line" title={$dataDir || 'No data folder selected'}>
-    📁 {$dataDir || 'No data folder selected'}
+  <div class="header-meta">
+    <div class="data-dir-line" title={$dataDir || 'No data folder selected'}>
+      📁 {$dataDir || 'No data folder selected'}
+    </div>
+    <div class="nav-hint" title="Quick ◀/▶ record steps clear the current lead panels so rapid stepping stays responsive.">
+      ◀ / ▶ quick steps start with a fresh lead layout
+    </div>
   </div>
   <h1>ECG Workbench</h1>
   <Controls />
@@ -41,15 +46,27 @@
   }
   header h1 { font-size: 18px; margin-bottom: 12px; color: #1a1a2e; }
   .panels { margin-bottom: 8px; }
+  .header-meta {
+    display: flex; justify-content: space-between; align-items: baseline;
+    gap: 12px; margin-bottom: 4px;
+  }
   .data-dir-line {
     font-size: 11px;
     color: #888;
     font-family: monospace;
-    max-width: 100%;
+    min-width: 0;
+    flex: 1 1 auto;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    margin-bottom: 4px;
+  }
+  .nav-hint {
+    font-size: 10px;
+    color: #999;
+    flex: 0 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .diagnosis-card {
     width: 460px;

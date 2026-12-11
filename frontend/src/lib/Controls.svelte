@@ -4,7 +4,7 @@
   import {
     db, record, leads,
     leadSources, allSources, panels, enabledSources,
-    keepPanels, autoPopulate, autoLeads, dataDir, showDiagnosis
+    keepPanels, autoPopulate, autoLeads, dataDir, showDiagnosis, overviewMode
   } from './stores.js';
 
   let dbList = [];
@@ -16,12 +16,16 @@
   let configLoading = false;
 
   let recQuery = '';
+  let recFilter = '';
   let recResults = [];
   let recTotal = 0;
   let recOpen = false;
   let recLoading = false;
   let recOffset = 0;
   let recTimer;
+  let recBlurTimer;
+  let recLoadSeq = 0;
+  let recStepping = false;
   let recordRequestSeq = 0;
   let autoOpen = false;
   let autoMenuEl;
@@ -38,7 +42,11 @@
   $: pageStart = recTotal > 0 ? recOffset + 1 : 0;
   $: pageEnd = Math.min(recOffset + LIMIT, recTotal);
   $: recordIndex = recResults.indexOf($record);
-  $: canPrev = recResults.length > 0 && (recordIndex > 0 || recOffset > 0);
+  $: canPrev = recResults.length > 0 && (
+    recordIndex >= 0
+      ? recordIndex > 0 || recOffset > 0
+      : recOffset > 0
+  );
   $: canNext = recResults.length > 0 && (
     recordIndex >= 0
       ? recordIndex < recResults.length - 1 || recOffset + LIMIT < recTotal
@@ -86,7 +94,12 @@
 
   async function onDbChange() {
     if (!$db) return;
+    clearTimeout(recTimer);
+    clearTimeout(recBlurTimer);
+    recTimer = null;
+    recBlurTimer = null;
     recQuery = '';
+    recFilter = '';
     recResults = [];
     recTotal = 0;
     recOpen = false;
@@ -177,23 +190,31 @@
   function onRecInput() {
     clearTimeout(recTimer);
     recOffset = 0;
-    recTimer = setTimeout(loadRecords, 250);
+    recTimer = setTimeout(() => {
+      recTimer = null;
+      loadRecords(recQuery);
+    }, 250);
   }
 
-  async function loadRecords() {
+  async function loadRecords(query = recFilter) {
     if (!$db) return;
+    const seq = ++recLoadSeq;
+    const q = query.trim();
     recLoading = true;
     try {
-      const res = await api.records($db, recQuery.trim(), recOffset);
+      const res = await api.records($db, q, recOffset);
+      if (seq !== recLoadSeq) return;
+      recFilter = q;
       recResults = res.records;
       recTotal = res.total;
       recOpen = recResults.length > 0;
     } finally {
-      recLoading = false;
+      if (seq === recLoadSeq) recLoading = false;
     }
   }
 
   function onRecFocus() {
+    clearTimeout(recBlurTimer);
     if (recResults.length) {
       recOpen = true;
     } else {
@@ -201,27 +222,50 @@
     }
   }
 
+  function onRecBlur() {
+    clearTimeout(recBlurTimer);
+    recBlurTimer = setTimeout(() => { recOpen = false; }, 200);
+  }
+
   async function stepRecord(delta) {
-    if (!$db) return;
-    if (!recResults.length) await loadRecords();
-    const current = recResults.indexOf($record);
-    if (current === -1) {
-      if (delta > 0 && recResults.length) selectRecord(recResults[0]);
-      return;
-    }
-    const next = current + delta;
-    if (next < 0) {
-      if (recOffset <= 0) return;
-      recOffset = Math.max(0, recOffset - LIMIT);
-      await loadRecords();
-      if (recResults.length) selectRecord(recResults[recResults.length - 1]);
-    } else if (next >= recResults.length) {
-      if (recOffset + LIMIT >= recTotal) return;
-      recOffset += LIMIT;
-      await loadRecords();
-      if (recResults.length) selectRecord(recResults[0]);
-    } else {
-      selectRecord(recResults[next]);
+    if (!$db || recStepping) return;
+    recStepping = true;
+    try {
+      if (recTimer) {
+        clearTimeout(recTimer);
+        recTimer = null;
+        recOffset = 0;
+        await loadRecords(recQuery);
+      }
+      if (!recResults.length) await loadRecords();
+      if (!recResults.length) return;
+      const current = recResults.indexOf($record);
+      if (current === -1) {
+        if (delta > 0) {
+          quickSelectRecord(recResults[0]);
+        } else if (recOffset > 0) {
+          recOffset = Math.max(0, recOffset - LIMIT);
+          await loadRecords();
+          if (recResults.length) quickSelectRecord(recResults[recResults.length - 1]);
+        }
+        return;
+      }
+      const next = current + delta;
+      if (next < 0) {
+        if (recOffset <= 0) return;
+        recOffset = Math.max(0, recOffset - LIMIT);
+        await loadRecords();
+        if (recResults.length) quickSelectRecord(recResults[recResults.length - 1]);
+      } else if (next >= recResults.length) {
+        if (recOffset + LIMIT >= recTotal) return;
+        recOffset += LIMIT;
+        await loadRecords();
+        if (recResults.length) quickSelectRecord(recResults[0]);
+      } else {
+        quickSelectRecord(recResults[next]);
+      }
+    } finally {
+      recStepping = false;
     }
   }
 
@@ -229,7 +273,14 @@
     $record = r;
     recQuery = r;
     recOpen = false;
-    recResults = [];
+    clearTimeout(recBlurTimer);
+  }
+
+  function quickSelectRecord(r) {
+    // ◀/▶ stepping always starts with a fresh lead layout. Keeping a full
+    // panel set across rapid steps would reload every lead for every record.
+    $panels = [];
+    selectRecord(r);
   }
 
   function prevPage() {
@@ -300,7 +351,7 @@
           title="Previous record" aria-label="Previous record">◀</button>
         <input id="rec-search" type="text" placeholder="Search or browse records…"
           bind:value={recQuery} on:input={onRecInput}
-          on:blur={() => setTimeout(() => recOpen = false, 200)}
+          on:blur={onRecBlur}
           on:focus={onRecFocus}>
         <button class="rec-step" on:click={() => stepRecord(1)} disabled={!canNext}
           title="Next record" aria-label="Next record">▶</button>
@@ -313,8 +364,10 @@
           <div class="rec-header">
             <span class="rec-count">{pageStart}–{pageEnd} of {recTotal.toLocaleString()}</span>
             <div class="rec-pages">
-              <button class="page-btn" on:click={prevPage} disabled={recOffset <= 0}>◀</button>
-              <button class="page-btn" on:click={nextPage} disabled={recOffset + LIMIT >= recTotal}>▶</button>
+              <button class="page-btn" on:mousedown={(e) => e.preventDefault()}
+                on:click={prevPage} disabled={recOffset <= 0}>◀</button>
+              <button class="page-btn" on:mousedown={(e) => e.preventDefault()}
+                on:click={nextPage} disabled={recOffset + LIMIT >= recTotal}>▶</button>
             </div>
           </div>
           {#each recResults as r}
@@ -333,14 +386,6 @@
           <option value={l}>{l}</option>
         {/each}
       </select>
-    </div>
-
-    <div class="ctrl-group compare-ctrl">
-      <span class="ctrl-label">Record changes</span>
-      <label class="toggle" title="Keep existing panels when a new record is selected">
-        <input type="checkbox" checked={$keepPanels} on:change={onKeepPanelsChange}>
-        Keep lead panels
-      </label>
     </div>
 
     <div class="ctrl-group auto-dropdown">
@@ -374,6 +419,21 @@
       {/if}
     </div>
 
+    <div class="ctrl-group">
+      <span class="ctrl-label">Performance</span>
+      <label class="toggle" title="Static, downsampled, annotation-free charts. Disables zoom and hover, and avoids creating WebGL contexts while you scan many leads.">
+        <input type="checkbox" bind:checked={$overviewMode}>
+        Fast overview
+      </label>
+    </div>
+
+    <div class="ctrl-group compare-ctrl">
+      <span class="ctrl-label">Record navigation</span>
+      <label class="toggle" title="Keep existing lead panels when a record is selected from the list. Quick ◀/▶ steps always start with a fresh lead layout.">
+        <input type="checkbox" checked={$keepPanels} on:change={onKeepPanelsChange}>
+        Keep leads across record changes
+      </label>
+    </div>
 
     <div class="ctrl-group diag-ctrl">
       <span class="ctrl-label">Diagnosis</span>
