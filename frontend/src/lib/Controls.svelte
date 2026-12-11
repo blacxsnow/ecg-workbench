@@ -1,10 +1,10 @@
 <script>
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { api } from './api.js';
   import {
     db, record, leads,
     leadSources, allSources, panels, enabledSources,
-    keepPanels, autoPopulate, autoLeads, dataDir, showDiagnosis, overviewMode
+    keepPanels, autoPopulate, autoLeads, dataDir, showDiagnosis, overviewMode, flags
   } from './stores.js';
 
   let dbList = [];
@@ -26,6 +26,9 @@
   let recBlurTimer;
   let recLoadSeq = 0;
   let recStepping = false;
+  let recInputEl;
+  let flagSaving = false;
+  let flagError = '';
   let recordRequestSeq = 0;
   let autoOpen = false;
   let autoMenuEl;
@@ -52,8 +55,21 @@
       ? recordIndex < recResults.length - 1 || recOffset + LIMIT < recTotal
       : true
   );
+  $: flagKey = $db && $record ? `${$db}::${$record}` : '';
+  $: recordFlagged = !!(flagKey && $flags[flagKey]?.flagged);
+  $: recPosition = recordIndex >= 0 ? recOffset + recordIndex + 1 : null;
+  $: recPositionLabel = `${recPosition === null ? '—' : recPosition.toLocaleString()} / ${recTotal.toLocaleString()}`;
 
-  onMount(() => { loadConfig(); });
+  onMount(() => { loadFlags(); loadConfig(); });
+
+  async function loadFlags() {
+    try {
+      const data = await api.flags();
+      $flags = data.records || {};
+    } catch {
+      $flags = {};
+    }
+  }
 
   async function loadConfig() {
     try {
@@ -220,6 +236,7 @@
     } else {
       loadRecords();
     }
+    if ($record && recQuery === $record) showRecordTail();
   }
 
   function onRecBlur() {
@@ -274,6 +291,46 @@
     recQuery = r;
     recOpen = false;
     clearTimeout(recBlurTimer);
+    tick().then(showRecordTail);
+  }
+
+  function showRecordTail() {
+    if (!recInputEl) return;
+    const end = recInputEl.value.length;
+    recInputEl.setSelectionRange(end, end);
+    recInputEl.scrollLeft = recInputEl.scrollWidth;
+  }
+
+  function displayName(name) {
+    return name.length > 60 ? '…' + name.slice(-59) : name;
+  }
+
+  async function toggleFlag() {
+    if (!$db || !$record || flagSaving) return;
+    const dbName = $db;
+    const recordName = $record;
+    const key = flagKey;
+    const next = !recordFlagged;
+    flagSaving = true;
+    flagError = '';
+    try {
+      const result = await api.setFlag(dbName, recordName, next);
+      const updated = { ...$flags };
+      if (next) {
+        updated[key] = {
+          db: dbName,
+          record: recordName,
+          flagged: true,
+          updated_at: result.updated_at || new Date().toISOString(),
+        };
+      } else {
+        delete updated[key];
+      }
+      $flags = updated;
+    } catch (e) {
+      flagError = String(e.message || e);
+    }
+    flagSaving = false;
   }
 
   function quickSelectRecord(r) {
@@ -344,13 +401,16 @@
       </select>
     </div>
 
-    <div class="ctrl-group">
-      <label for="rec-search">Record</label>
+    <div class="ctrl-group record-ctrl">
+      <label for="rec-search">Record
+        <span class="rec-position" title="Position in the current record list">{recPositionLabel}</span>
+      </label>
       <div class="rec-search-wrap">
         <button class="rec-step" on:click={() => stepRecord(-1)} disabled={!canPrev}
           title="Previous record" aria-label="Previous record">◀</button>
         <input id="rec-search" type="text" placeholder="Search or browse records…"
-          bind:value={recQuery} on:input={onRecInput}
+          bind:this={recInputEl} bind:value={recQuery} title={recQuery}
+          on:input={onRecInput}
           on:blur={onRecBlur}
           on:focus={onRecFocus}>
         <button class="rec-step" on:click={() => stepRecord(1)} disabled={!canNext}
@@ -371,11 +431,27 @@
             </div>
           </div>
           {#each recResults as r}
-            <button class="rec-item" title={r}
-              on:mousedown={(e) => { e.preventDefault(); selectRecord(r); }}>{r}</button>
+            <button class="rec-item" class:flagged={!!$flags[`${$db}::${r}`]} title={r}
+              on:mousedown={(e) => { e.preventDefault(); selectRecord(r); }}>
+              {#if $flags[`${$db}::${r}`]}<span class="rec-flag-mark">⚑</span>{/if}{displayName(r)}
+            </button>
           {/each}
         </div>
       {/if}
+    </div>
+
+    <div class="ctrl-group flag-ctrl">
+      <span class="ctrl-label">Record flag</span>
+      <div class="flag-row">
+        <button class="flag-btn" class:active={recordFlagged} on:click={toggleFlag}
+          disabled={!$record || flagSaving}
+          title={recordFlagged ? 'Clear the flag on this record' : 'Flag this record for exclusion review'}>
+          <span class="flag-icon">⚑</span>{recordFlagged ? 'FLAGGED' : 'Flag'}
+        </button>
+        <a class="flag-export" href="/api/flags/export" download title="Download all flags as JSON">JSON</a>
+        <a class="flag-export" href="/api/flags/export?format=csv" download title="Download all flags as CSV">CSV</a>
+      </div>
+      {#if flagError}<span class="flag-error">{flagError}</span>{/if}
     </div>
 
     <div class="ctrl-group">
@@ -498,8 +574,18 @@
   }
   .ctrl-group select { min-width: 100px; }
   .diag-ctrl { margin-left: auto; }
-  .rec-search-wrap { display: flex; align-items: center; gap: 4px; }
-  .rec-search-wrap input { min-width: 392px; }
+  .record-ctrl { flex: 1 1 420px; min-width: 420px; }
+  .rec-search-wrap { display: flex; align-items: center; gap: 4px; width: 100%; }
+  .ctrl-group .rec-search-wrap input {
+    flex: 1 1 auto; min-width: 420px; width: 100%;
+  }
+  .rec-position {
+    margin-left: 6px;
+    font-weight: 500;
+    color: #888;
+    letter-spacing: 0;
+    text-transform: none;
+  }
   .rec-step {
     padding: 5px 8px; border: 1px solid #ccc; border-radius: 4px;
     background: white; color: #333; cursor: pointer; font-size: 12px;
@@ -532,6 +618,22 @@
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   .rec-item:hover { background: #eef6ff; }
+  .rec-item.flagged { background: #fff6f5; }
+  .rec-item.flagged:hover { background: #fdecea; }
+  .rec-flag-mark { color: #c62828; margin-right: 4px; }
+  .flag-row { display: flex; align-items: center; gap: 6px; }
+  .flag-btn {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 5px 10px; border: 1px solid #ccc; border-radius: 4px;
+    background: white; color: #333; font-size: 13px; cursor: pointer;
+  }
+  .flag-btn:hover:not(:disabled) { background: #fff5f5; border-color: #c62828; }
+  .flag-btn.active { background: #fdecea; border-color: #c62828; color: #c62828; font-weight: 600; }
+  .flag-btn:disabled { opacity: 0.5; cursor: default; }
+  .flag-icon { font-size: 14px; line-height: 1; }
+  .flag-export { font-size: 11px; color: #1f77b4; text-decoration: none; }
+  .flag-export:hover { text-decoration: underline; }
+  .flag-error { color: #c62828; font-size: 11px; }
   .toggle, .lead-check {
     display: inline-flex; align-items: center; gap: 4px;
     font-size: 12px; color: #444; white-space: nowrap;

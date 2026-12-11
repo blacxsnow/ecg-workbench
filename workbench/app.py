@@ -2,17 +2,20 @@
 
 import sys
 import os
+import io
+import csv
 import json
 import argparse
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from flask import Flask, jsonify, request, send_from_directory
+from flask import Flask, Response, jsonify, request, send_from_directory
 from pathlib import Path
 import numpy as np
 
 from workbench.config import get_data_dir, SEGMENT_SEC
 from workbench.discover import discover_datasets
+from workbench.flags import flags_path, load_flags, set_flag
 
 app = Flask(__name__)
 app.config['JSON_SORT_KEYS'] = False
@@ -97,6 +100,61 @@ def api_config_set():
         'data_dir': str(p),
         'dataset_count': len(registry),
     })
+
+
+@app.route('/api/flags')
+def api_flags_get():
+    return jsonify(load_flags())
+
+
+@app.route('/api/flags', methods=['POST'])
+def api_flags_set():
+    body = request.get_json(silent=True) or {}
+    db = str(body.get('db') or '').strip()
+    record = str(body.get('record') or '').strip()
+    flagged = body.get('flagged')
+    if not db or not record:
+        return jsonify({'error': 'db and record are required'}), 400
+    if not isinstance(flagged, bool):
+        return jsonify({'error': 'flagged must be a boolean'}), 400
+    try:
+        data = set_flag(db, record, flagged)
+    except OSError as e:
+        return jsonify({'error': str(e)}), 500
+    return jsonify({
+        'db': db,
+        'record': record,
+        'flagged': flagged,
+        'updated_at': data.get('updated_at'),
+        'flags_path': str(flags_path()),
+    })
+
+
+@app.route('/api/flags/export')
+def api_flags_export():
+    data = load_flags()
+    fmt = (request.args.get('format') or 'json').lower()
+
+    if fmt == 'csv':
+        out = io.StringIO()
+        writer = csv.writer(out)
+        writer.writerow(['db', 'record', 'flagged', 'updated_at'])
+        for entry in data.get('records', {}).values():
+            writer.writerow([
+                entry.get('db', ''),
+                entry.get('record', ''),
+                'true',
+                entry.get('updated_at', ''),
+            ])
+        return Response(
+            out.getvalue(),
+            mimetype='text/csv',
+            headers={'Content-Disposition': 'attachment; filename="workbench_flags.csv"'},
+        )
+
+    response = jsonify(data)
+    response.headers['Content-Disposition'] = 'attachment; filename="workbench_flags.json"'
+    return response
 
 
 @app.route('/api/dbs')
@@ -241,7 +299,12 @@ def main():
     parser.add_argument('--port', type=int, default=5000, help='Server port (default: 5000)')
     parser.add_argument('--host', default='127.0.0.1',
                         help='Bind address (default: 127.0.0.1; use 0.0.0.0 to expose)')
+    parser.add_argument('--flags-file', default=None,
+                        help='JSON file for record flags (default: ~/.config/ecg-workbench/flags.json)')
     args = parser.parse_args()
+
+    if args.flags_file:
+        os.environ['ECG_FLAGS_FILE'] = str(Path(args.flags_file).expanduser())
 
     data_dir = args.data_dir or args.data_dir_opt
     if data_dir:
@@ -250,6 +313,7 @@ def main():
         remember_data_dir(data_dir)
 
     data_dir = get_data_dir()
+    print(f'Flag file: {flags_path()}')
     registry = _get_db_registry()
     if registry:
         print(f'ECG data directory: {data_dir}')

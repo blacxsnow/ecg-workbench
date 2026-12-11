@@ -9,6 +9,9 @@ export const showDiagnosis = writable(false);
 // SVG renderer (no WebGL context) for quick scanning across many panels.
 export const overviewMode = writable(false);
 
+// Record-level QC flags, keyed by "<db>::<record>".
+export const flags = writable({});
+
 export const dbs = writable([]);
 export const records = writable([]);
 export const leads = writable([]);

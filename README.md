@@ -51,6 +51,7 @@ python -m workbench.app
 9. Use **Keep leads across record changes** to preserve the current panel layout when switching records from the list. When enabled, every current-record lead remains available in the Add Lead dropdown, even if that lead is already displayed; this allows duplicate panels for direct lead-to-lead comparison. Panels whose lead is absent from the new record show a clear "not available" message. Quick ◀/▶ steps ignore this setting and reset the layout.
 10. Use the **Auto-populate** dropdown to create panels automatically for the selected lead groups (`All`, `I`, `II`, `III`, `aVR`, `aVL`, `aVF`, `V1–V6`). Auto-populate is enabled by default and can be turned off from the dropdown; it is applied when a record is selected and when the lead-group selection changes.
 11. Enable **Fast overview** in the Performance control for a static, downsampled, annotation-free rendering with zoom and hover disabled. It uses SVG instead of WebGL, so it avoids GPU/WebGL context pressure while scanning many leads; turn it off to restore the interactive charts.
+12. The Record label shows your position in the current list (`5 / 12,345`). Click **Flag** to mark the current record **FLAGGED** for exclusion review; flagged records show a ⚑ in the record browser. Flags are stored in `~/.config/ecg-workbench/flags.json` (override with `--flags-file`) and can be downloaded as JSON or CSV from the flag control.
 
 ## Supported ECG Formats
 

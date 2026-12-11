@@ -21,6 +21,12 @@ export const api = {
   segment: (db, record, lead, segment) =>
     get(`/api/segment?db=${encodeURIComponent(db)}&record=${encodeURIComponent(record)}&lead=${encodeURIComponent(lead)}&segment=${segment}`),
   diagnosis: (db, record) => get(`/api/diagnosis?db=${encodeURIComponent(db)}&record=${encodeURIComponent(record)}`),
+  flags: () => get('/api/flags'),
+  setFlag: (db, record, flagged) => fetch('/api/flags', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({db, record, flagged}),
+  }).then(r => { if (!r.ok) throw new Error(`${r.status} ${r.statusText}`); return r.json(); }),
 };
 
 export const ANNOTATION_LABELS = {
