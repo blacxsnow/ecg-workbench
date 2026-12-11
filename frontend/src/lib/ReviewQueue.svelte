@@ -1,5 +1,5 @@
 <script>
-  import { onMount, onDestroy } from 'svelte';
+  import { onMount, onDestroy, tick } from 'svelte';
   import { api } from './api.js';
   import { db, record, reviewTarget, panels, leads } from './stores.js';
 
@@ -28,6 +28,7 @@
   let reviewToken = 0;
   let validationMessage = '';
   let validationOk = true;
+  let listEl;
 
   $: currentKey = $db && $record ? `${$db}::${$record}` : '';
   $: currentRow = rows.find(row => `${row.db}::${row.record}` === currentKey);
@@ -65,6 +66,24 @@
   $: progressPct = progressTotal > 0
     ? Math.min(100, Math.round((progressDone / progressTotal) * 100))
     : 0;
+
+  $: if (currentKey) {
+    tick().then(scrollCurrentIntoView);
+  }
+
+  function scrollCurrentIntoView() {
+    if (!listEl) return;
+    const row = listEl.querySelector('.review-item.current');
+    if (!row) return;
+    const listRect = listEl.getBoundingClientRect();
+    const rowRect = row.getBoundingClientRect();
+    const margin = 4;
+    if (rowRect.top < listRect.top + margin) {
+      listEl.scrollTop -= (listRect.top + margin) - rowRect.top;
+    } else if (rowRect.bottom > listRect.bottom - margin) {
+      listEl.scrollTop += rowRect.bottom - (listRect.bottom - margin);
+    }
+  }
 
   onMount(loadQueue);
 
@@ -355,7 +374,7 @@
         <div class="validation" class:bad={!validationOk}>{validationMessage}</div>
       {/if}
 
-      <div class="review-list">
+      <div class="review-list" bind:this={listEl}>
         {#each rows as row (row.db + '::' + row.record)}
           <button class="review-item"
             class:current={`${row.db}::${row.record}` === currentKey}
