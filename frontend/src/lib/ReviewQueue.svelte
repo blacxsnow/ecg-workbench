@@ -218,9 +218,7 @@
       });
       noteStatus = 'saved';
       rows = rows.map(row => (
-        row.db === currentRow.db && row.record === currentRow.record
-          ? {...row, note: data.note}
-          : row
+        rowKey(row) === currentKey ? {...row, note: data.note} : row
       ));
     } catch (e) {
       noteStatus = 'save failed';
@@ -354,7 +352,7 @@
   function applyLocalDecision(decision, confirmed, entry) {
     const value = decision === 'pending' ? '' : decision;
     rows = rows.map(row => (
-      `${row.db}::${row.record}` === currentKey
+      rowKey(row) === currentKey
         ? {
             ...row,
             lead_decision: value,
