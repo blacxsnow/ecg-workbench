@@ -61,7 +61,7 @@ columns are `lead`, `lead_index`, `review_segment`, `window_start_s`,
 `raw_duration_s`, `audit_window`, `flagged_leads`, `flagged_lead_indices`,
 `flatline_leads`, `flags`, `priority`, `dataset`, `record_uid`, `max_p2p`,
 `max_abs`, `units`, `rail_run_max`, `rail_position_s`, `rail_rule`,
-`rail_samples` and `nonfinite_samples`.
+`rail_samples`, `nonfinite_samples`, `note` and `reason`.
 
 When `review_segment` is present, selecting the queue row opens that 10 s
 segment instead of segment 0. This is essential for long records whose audit
@@ -73,6 +73,47 @@ python -m workbench.app -d /path/to/ecg_data \
 # or
 export ECG_REVIEW_QUEUE=/path/to/workbench_review_queue.csv
 ```
+
+### Queue directory and labels
+
+For multiple queues, point the app at a directory of `*.queue` files:
+
+```bash
+python -m workbench.app -d /path/to/ecg_data \
+  --review-queue-dir /path/to/queues
+# or
+export ECG_REVIEW_QUEUE_DIR=/path/to/queues
+```
+
+`.queue` files are ordinary CSV; the extension is only a naming convention.
+`index.json` supplies the labels and default:
+
+```json
+{
+  "default": "task2_manual_candidates",
+  "queues": [
+    {"id": "task2_manual_candidates", "label": "Task 2 manual candidates",
+     "file": "task2_manual_candidates.queue", "count": 101,
+     "overlays": "results/figures/...", "events": ""}
+  ]
+}
+```
+
+The header gains a queue selector and shows the active label and count.
+A single `--review-queue` / `ECG_REVIEW_QUEUE` path remains supported and
+takes precedence over the directory.
+
+Queue-specific notes are stored separately from record/lead flags and
+decisions:
+
+```text
+~/.config/ecg-workbench/queue_notes.json
+```
+
+Override with `--queue-notes` or `ECG_QUEUE_NOTES`. Notes are keyed by
+queue, record and lead; the queue row shows a `note` chip and the current
+row has an editable **Queue note** field. Clearing the field removes the
+note and falls back to the queue CSV's default `note`.
 
 The queue records one binary decision per lead:
 

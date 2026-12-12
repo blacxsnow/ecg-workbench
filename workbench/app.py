@@ -17,6 +17,7 @@ from workbench.config import get_data_dir, SEGMENT_SEC
 from workbench.discover import discover_datasets
 from workbench.flags import flags_path, load_flags, set_flag
 from workbench.review import (
+    active_queue_meta,
     build_record_decision_index,
     decision_entry_for_row,
     filter_queue,
@@ -29,10 +30,14 @@ from workbench.review import (
     load_queue,
     load_review_status,
     queue_facets,
+    queue_notes_path,
+    queue_registry,
     queue_stats,
     review_queue_path,
     review_status_path,
+    set_active_queue,
     set_lead_decision,
+    set_queue_note,
     set_review_status,
     status_map,
 )
@@ -258,9 +263,16 @@ def api_review():
             'lead_auto_detail': entry.get('auto_detail', ''),
         })
 
+    meta = active_queue_meta() or {}
     return jsonify({
         'configured': True,
         'queue_path': str(path),
+        'queue_id': meta.get('id', ''),
+        'queue_label': meta.get('label', ''),
+        'queue_created': meta.get('created', ''),
+        'queue_overlays': meta.get('overlays', ''),
+        'queue_events': meta.get('events', ''),
+        'queue_total': len(rows),
         'status_path': str(review_status_path()),
         'lead_decisions_path': str(lead_decisions_path()),
         'total': len(selected),
@@ -271,6 +283,45 @@ def api_review():
         'lead_stats': lead_stats(rows, decisions, record_index),
         'facets': queue_facets(rows),
     })
+
+
+@app.route('/api/review/queues')
+def api_review_queues():
+    entries = queue_registry()
+    meta = active_queue_meta() or {}
+    return jsonify({
+        'queues': entries,
+        'active_id': meta.get('id', ''),
+        'queue_dir': str(os.environ.get('ECG_REVIEW_QUEUE_DIR', '')),
+        'notes_path': str(queue_notes_path()),
+    })
+
+
+@app.route('/api/review/queue', methods=['POST'])
+def api_review_set_queue():
+    body = request.get_json(silent=True) or {}
+    queue_id = str(body.get('id') or '').strip()
+    if not queue_id:
+        return jsonify({'error': 'id is required'}), 400
+    entry = set_active_queue(queue_id)
+    if entry is None:
+        return jsonify({'error': f'unknown queue: {queue_id}'}), 404
+    return jsonify({'queue': entry})
+
+
+@app.route('/api/review/note', methods=['POST'])
+def api_review_note():
+    body = request.get_json(silent=True) or {}
+    queue_id = str(body.get('queue_id') or '').strip()
+    db = str(body.get('db') or '').strip()
+    record = str(body.get('record') or '').strip()
+    lead = str(body.get('lead') or '').strip()
+    note = str(body.get('note') or '')
+    if not queue_id or not db or not record:
+        return jsonify({'error': 'queue_id, db and record are required'}), 400
+    set_queue_note(queue_id, db, record, lead, note)
+    return jsonify({'queue_id': queue_id, 'db': db, 'record': record, 'lead': lead,
+                    'note': note.strip(), 'notes_path': str(queue_notes_path())})
 
 
 @app.route('/api/review/stats')
@@ -784,6 +835,10 @@ def main():
                         help='JSON file for record flags (default: ~/.config/ecg-workbench/flags.json)')
     parser.add_argument('--review-queue', default=None,
                         help='CSV review queue with db,record columns (or $ECG_REVIEW_QUEUE)')
+    parser.add_argument('--review-queue-dir', default=None,
+                        help='Directory of *.queue files and index.json (or $ECG_REVIEW_QUEUE_DIR)')
+    parser.add_argument('--queue-notes', default=None,
+                        help='JSON file for queue-specific notes (or $ECG_QUEUE_NOTES)')
     parser.add_argument('--review-status', default=None,
                         help='JSON file for reviewed/skipped state (or $ECG_REVIEW_STATUS)')
     parser.add_argument('--lead-decisions', default=None,
@@ -794,6 +849,10 @@ def main():
         os.environ['ECG_FLAGS_FILE'] = str(Path(args.flags_file).expanduser())
     if args.review_queue:
         os.environ['ECG_REVIEW_QUEUE'] = str(Path(args.review_queue).expanduser())
+    if args.review_queue_dir:
+        os.environ['ECG_REVIEW_QUEUE_DIR'] = str(Path(args.review_queue_dir).expanduser())
+    if args.queue_notes:
+        os.environ['ECG_QUEUE_NOTES'] = str(Path(args.queue_notes).expanduser())
     if args.review_status:
         os.environ['ECG_REVIEW_STATUS'] = str(Path(args.review_status).expanduser())
     if args.lead_decisions:
@@ -810,7 +869,9 @@ def main():
     queue_path = review_queue_path()
     if queue_path:
         _, queue_rows = load_queue()
-        print(f'Review queue: {queue_path} ({len(queue_rows):,} rows)')
+        meta = active_queue_meta() or {}
+        print(f'Review queue: {meta.get("label", queue_path.stem)} [{meta.get("id", "")}] ({len(queue_rows):,} rows)')
+        print(f'Queue notes: {queue_notes_path()}')
         print(f'Review state: {review_status_path()}')
         print(f'Lead decisions: {lead_decisions_path()}')
     else:

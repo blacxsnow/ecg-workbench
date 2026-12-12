@@ -30,6 +30,14 @@
   let validationOk = true;
   let listEl;
   let decisionsPath = '';
+  let queues = [];
+  let queueId = '';
+  let queueLabel = '';
+  let queueCreated = '';
+  let queueTotal = 0;
+  let noteDraft = '';
+  let noteStatus = '';
+  let noteFor = '';
 
   $: currentKey = $db && $record ? `${$db}::${$record}` : '';
   $: currentRow = rows.find(row => `${row.db}::${row.record}` === currentKey);
@@ -40,6 +48,11 @@
     return index >= 0 ? index : (currentRow?.lead_index ?? null);
   })();
   $: currentIndex = rows.findIndex(row => `${row.db}::${row.record}` === currentKey);
+  $: if (currentRow && currentKey !== noteFor) {
+    noteFor = currentKey;
+    noteDraft = currentRow.note || '';
+    noteStatus = '';
+  }
   $: canPrev = rows.length > 0 && (currentIndex > 0 || offset > 0);
   $: canNext = rows.length > 0 && (
     currentIndex >= 0
@@ -86,9 +99,69 @@
     }
   }
 
-  onMount(loadQueue);
+  onMount(async () => {
+    await loadQueues();
+    await loadQueue();
+  });
 
   onDestroy(() => clearTimeout(queryTimer));
+
+  async function loadQueues() {
+    try {
+      const data = await api.reviewQueues();
+      queues = data.queues || [];
+      if (!queueId) queueId = data.active_id || queues[0]?.id || '';
+    } catch (e) {
+      queues = [];
+    }
+  }
+
+  async function onQueueChange(event) {
+    const id = event.target.value;
+    if (!id || id === queueId) return;
+    busy = true;
+    try {
+      await api.setReviewQueue(id);
+      queueId = id;
+      const selected = queues.find(item => item.id === id);
+      queueLabel = selected?.label || id;
+      offset = 0;
+      await loadQueue();
+    } catch (e) {
+      error = String(e.message || e);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function saveNote() {
+    if (!currentRow || !queueId || busy) return;
+    noteStatus = 'saving…';
+    try {
+      const data = await api.setReviewNote({
+        queue_id: queueId,
+        db: currentRow.db,
+        record: currentRow.record,
+        lead: currentRow.lead || '',
+        note: noteDraft,
+      });
+      noteStatus = 'saved';
+      rows = rows.map(row => (
+        row.db === currentRow.db && row.record === currentRow.record
+          ? {...row, note: data.note}
+          : row
+      ));
+    } catch (e) {
+      noteStatus = 'save failed';
+    }
+  }
+
+  function noteKeydown(event) {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      event.target.blur();
+    }
+  }
 
   async function loadQueue() {
     const seq = ++loadSeq;
@@ -113,6 +186,10 @@
       stats = data.stats || {};
       leadStats = data.lead_stats || {};
       decisionsPath = data.lead_decisions_path || decisionsPath;
+      queueId = data.queue_id || queueId;
+      queueLabel = data.queue_label || queueLabel;
+      queueCreated = data.queue_created || queueCreated;
+      queueTotal = data.queue_total || total;
       facets = data.facets || { datasets: [], flags: [] };
       if (configured && rows.length === 0 && total > 0 && offset >= total) {
         offset = Math.max(0, Math.floor((total - 1) / LIMIT) * LIMIT);
@@ -297,9 +374,19 @@
 {#if configured}
   <section class="review-card" aria-label="Review queue">
     <div class="review-head">
+      {#if queues.length > 1}
+        <label class="queue-picker" title="Queue directory">
+          <span>Queue</span>
+          <select bind:value={queueId} on:change={onQueueChange}>
+            {#each queues as item}
+              <option value={item.id}>{item.label} · {item.count.toLocaleString()}</option>
+            {/each}
+          </select>
+        </label>
+      {/if}
       <button class="review-title" on:click={() => open = !open} aria-expanded={open}>
         <span class="caret">{open ? '▾' : '▸'}</span>
-        <span>Review queue</span>
+        <span>{queueLabel || 'Review queue'}</span>
         <span class="review-count">{total.toLocaleString()} matching</span>
       </button>
       <div class="review-progress" title="Priority leads decided">
@@ -374,6 +461,18 @@
         {#if loading}<span class="review-spinner">⌛</span>{/if}
       </div>
 
+      {#if currentRow}
+        <div class="queue-note-row">
+          <label>
+            <span>Queue note</span>
+            <input type="text" bind:value={noteDraft} on:blur={saveNote}
+              on:keydown={noteKeydown}
+              placeholder="Queue-specific context; saved separately from flags">
+          </label>
+          <span class="note-status">{noteStatus}</span>
+        </div>
+      {/if}
+
       {#if error}<div class="review-error">{error}</div>{/if}
       {#if validationMessage}
         <div class="validation" class:bad={!validationOk}>{validationMessage}</div>
@@ -396,6 +495,7 @@
               {#if row.lead}<span>lead {row.lead}</span>{/if}
               {#if row.rail_run_max}<span>run {row.rail_run_max}{row.rail_position_s ? ` @ ${row.rail_position_s}s` : ''}</span>{/if}
               {#if Number(row.review_segment) > 0}<span>seg {row.review_segment} ({row.window_start_s}s)</span>{/if}
+              {#if row.note}<span class="note-chip" title={row.note}>note</span>{/if}
             </span>
             <span class="review-state">
               {#if row.lead_decision === 'include'}
@@ -471,6 +571,13 @@
     flex: 1 1 auto; height: 6px; background: #e6e6e6; border-radius: 3px; overflow: hidden;
   }
   .progress-bar { height: 100%; background: #1f77b4; transition: width 0.2s ease; }
+  .queue-picker { display: flex; align-items: center; gap: 4px; font-size: 10px; color: #555; }
+  .queue-picker select { max-width: 280px; font-size: 11px; padding: 2px 4px; border: 1px solid #ccc; border-radius: 4px; }
+  .queue-note-row { display: flex; align-items: center; gap: 8px; padding: 5px 12px; border-bottom: 1px solid #eee; background: #fafbfc; }
+  .queue-note-row label { display: flex; align-items: center; gap: 6px; flex: 1; font-size: 10px; color: #666; text-transform: uppercase; letter-spacing: 0.4px; }
+  .queue-note-row input { flex: 1; min-width: 160px; padding: 4px 7px; border: 1px solid #ccc; border-radius: 4px; font-size: 12px; text-transform: none; letter-spacing: 0; }
+  .note-status { font-size: 10px; color: #2e7d32; min-width: 55px; }
+  .note-chip { padding: 0 5px; border-radius: 8px; background: #fff8e1; color: #8a5a00; font-size: 9px; line-height: 15px; }
   .review-totals { display: flex; gap: 5px; font-size: 10px; white-space: nowrap; }
   .total { padding: 1px 5px; border-radius: 8px; background: #eef1f4; color: #555; }
   .total.include { background: #e8f5e9; color: #2e7d32; }

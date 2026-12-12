@@ -31,12 +31,133 @@ _QUEUE_CACHE: dict[Path, tuple[float, int, list[dict[str, object]]]] = {}
 _DECISION_CACHE: dict[Path, tuple[float, int, dict[str, object]]] = {}
 
 
-def review_queue_path() -> Path | None:
-    """Return the configured review-queue CSV path, or ``None``."""
-    override = os.environ.get("ECG_REVIEW_QUEUE")
-    if not override:
+_ACTIVE_QUEUE: Path | None = None
+
+
+def review_queue_dir() -> Path | None:
+    """Return the configured queue directory (``ECG_REVIEW_QUEUE_DIR``)."""
+    raw = os.environ.get("ECG_REVIEW_QUEUE_DIR")
+    if not raw:
         return None
-    return Path(override).expanduser().resolve()
+    path = Path(raw).expanduser().resolve()
+    return path if path.is_dir() else None
+
+
+def _queue_count(path: Path) -> int:
+    try:
+        with path.open(newline="", encoding="utf-8") as handle:
+            return max(0, sum(1 for _ in csv.DictReader(handle)))
+    except (OSError, csv.Error):
+        return 0
+
+
+def queue_registry() -> list[dict[str, object]]:
+    """Return available queues from the queue directory or single-file env.
+
+    ``index.json`` may contain ``{"queues": [...]}`` or a plain list.  Entries
+    use ``id``, ``label``, ``file`` (or ``path``), ``created``, ``overlays``
+    and optional ``description``.  Files not listed in the index are still
+    discovered from ``*.queue``.
+    """
+    directory = review_queue_dir()
+    entries: list[dict[str, object]] = []
+    if directory is not None:
+        index_path = directory / "index.json"
+        listed: set[str] = set()
+        if index_path.is_file():
+            try:
+                data = json.loads(index_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                data = {}
+            items = data.get("queues", []) if isinstance(data, dict) else data
+            if isinstance(items, list):
+                for item in items:
+                    if not isinstance(item, dict):
+                        continue
+                    raw_file = item.get("file") or item.get("path") or ""
+                    path = (directory / raw_file).resolve() if raw_file else None
+                    if path is None or not path.is_file():
+                        continue
+                    queue_id = str(item.get("id") or path.stem)
+                    listed.add(str(path))
+                    entries.append({
+                        "id": queue_id,
+                        "label": str(item.get("label") or queue_id),
+                        "path": str(path),
+                        "count": int(item.get("count") or _queue_count(path)),
+                        "created": str(item.get("created") or ""),
+                        "overlays": str(item.get("overlays") or ""),
+                        "events": str(item.get("events") or ""),
+                        "description": str(item.get("description") or ""),
+                    })
+        for path in sorted(directory.glob("*.queue")):
+            if str(path.resolve()) in listed:
+                continue
+            entries.append({
+                "id": path.stem,
+                "label": path.stem.replace("_", " "),
+                "path": str(path.resolve()),
+                "count": _queue_count(path),
+                "created": "",
+                "overlays": "",
+                "events": "",
+                "description": "",
+            })
+    elif os.environ.get("ECG_REVIEW_QUEUE"):
+        path = Path(os.environ["ECG_REVIEW_QUEUE"]).expanduser().resolve()
+        if path.is_file():
+            entries.append({
+                "id": path.stem,
+                "label": path.stem.replace("_", " "),
+                "path": str(path),
+                "count": _queue_count(path),
+                "created": "",
+                "overlays": "",
+                "events": "",
+                "description": "",
+            })
+    return entries
+
+
+def active_queue_meta() -> dict[str, object] | None:
+    path = review_queue_path()
+    if path is None:
+        return None
+    for entry in queue_registry():
+        if str(Path(str(entry["path"]))) == str(path):
+            return entry
+    return {
+        "id": path.stem,
+        "label": path.stem.replace("_", " "),
+        "path": str(path),
+        "count": _queue_count(path),
+        "created": "",
+        "overlays": "",
+        "events": "",
+        "description": "",
+    }
+
+
+def set_active_queue(queue_id: str) -> dict[str, object] | None:
+    global _ACTIVE_QUEUE
+    for entry in queue_registry():
+        if str(entry["id"]) == queue_id:
+            _ACTIVE_QUEUE = Path(str(entry["path"]))
+            return entry
+    return None
+
+
+def review_queue_path() -> Path | None:
+    """Return the active review-queue path, or ``None``."""
+    override = os.environ.get("ECG_REVIEW_QUEUE")
+    if override:
+        return Path(override).expanduser().resolve()
+    if _ACTIVE_QUEUE is not None and _ACTIVE_QUEUE.is_file():
+        return _ACTIVE_QUEUE
+    entries = queue_registry()
+    if entries:
+        return Path(str(entries[0]["path"]))
+    return None
 
 
 def review_status_path() -> Path:
@@ -61,6 +182,85 @@ def lead_decisions_path() -> Path:
     if override:
         return Path(override).expanduser().resolve()
     return USER_CONFIG.parent / "lead_decisions.json"
+
+
+def queue_notes_path() -> Path:
+    """Return the queue-specific note store path."""
+    override = os.environ.get("ECG_QUEUE_NOTES")
+    if override:
+        return Path(override).expanduser().resolve()
+    return USER_CONFIG.parent / "queue_notes.json"
+
+
+def _empty_queue_notes() -> dict[str, object]:
+    return {"schema_version": _SCHEMA_VERSION, "updated_at": None, "notes": {}}
+
+
+def load_queue_notes() -> dict[str, object]:
+    path = queue_notes_path()
+    try:
+        with path.open() as handle:
+            data = json.load(handle)
+    except (FileNotFoundError, json.JSONDecodeError, OSError):
+        return _empty_queue_notes()
+    if not isinstance(data, dict) or not isinstance(data.get("notes"), dict):
+        return _empty_queue_notes()
+    return data
+
+
+def _note_key(db: str, record: str, lead: str) -> str:
+    return f"{db}::{record}::{lead}"
+
+
+def set_queue_note(queue_id: str, db: str, record: str, lead: str, note: str) -> dict[str, object]:
+    """Set or clear a queue-specific note for one record/lead."""
+    path = queue_notes_path()
+    key = _note_key(db, record, lead)
+    value = (note or "").strip()
+    with _LOCK:
+        data = load_queue_notes()
+        notes = data.setdefault("notes", {})
+        queue_notes = notes.setdefault(queue_id, {}) if value else notes.get(queue_id, {})
+        if value:
+            queue_notes[key] = {
+                "db": db,
+                "record": record,
+                "lead": lead,
+                "note": value,
+                "updated_at": _now(),
+            }
+        else:
+            queue_notes.pop(key, None)
+            if not queue_notes:
+                notes.pop(queue_id, None)
+        data["schema_version"] = _SCHEMA_VERSION
+        data["updated_at"] = _now()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(prefix=".queue-notes-", suffix=".json", dir=path.parent)
+        try:
+            with os.fdopen(fd, "w") as handle:
+                json.dump(data, handle, indent=2)
+                handle.write("\n")
+            os.replace(tmp, path)
+        except BaseException:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
+        _QUEUE_CACHE.clear()
+    return data
+
+
+def queue_note_for(queue_id: str, db: str, record: str, lead: str) -> str:
+    notes = load_queue_notes().get("notes") or {}
+    queue_notes = notes.get(queue_id) if isinstance(notes, dict) else None
+    if not isinstance(queue_notes, dict):
+        return ""
+    entry = queue_notes.get(_note_key(db, record, lead))
+    return str(entry.get("note") or "") if isinstance(entry, dict) else ""
+
+
 
 
 def _now() -> str:
@@ -146,6 +346,10 @@ def _normalise_row(row: dict[str, str], index: int) -> dict[str, object] | None:
         "max_abs": row.get("max_abs") or "",
         "rail_samples": row.get("rail_samples") or "",
         "nonfinite_samples": row.get("nonfinite_samples") or "",
+        "note": (row.get("note") or "").strip(),
+        "reason": (row.get("reason") or "").strip(),
+        "queue_id": "",
+        "queue_label": "",
     }
 
 
@@ -172,6 +376,21 @@ def load_queue() -> tuple[Path | None, list[dict[str, object]]]:
                     rows.append(row)
     except (OSError, csv.Error):
         return path, []
+
+    meta = active_queue_meta() or {}
+    queue_id = str(meta.get("id") or path.stem)
+    queue_label = str(meta.get("label") or queue_id)
+    stored = load_queue_notes().get("notes") or {}
+    queue_notes = stored.get(queue_id) if isinstance(stored, dict) else {}
+    if not isinstance(queue_notes, dict):
+        queue_notes = {}
+    for row in rows:
+        row["queue_id"] = queue_id
+        row["queue_label"] = queue_label
+        key = _note_key(str(row["db"]), str(row["record"]), str(row.get("lead") or ""))
+        entry = queue_notes.get(key)
+        if isinstance(entry, dict) and entry.get("note"):
+            row["note"] = str(entry["note"])
 
     _QUEUE_CACHE[path] = (stat.st_mtime, stat.st_size, rows)
     return path, rows

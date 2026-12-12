@@ -42,6 +42,17 @@ export const api = {
     return get(`/api/review?${params.toString()}`);
   },
   reviewStats: () => get('/api/review/stats'),
+  reviewQueues: () => get('/api/review/queues'),
+  setReviewQueue: (id) => fetch('/api/review/queue', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({id}),
+  }).then(async r => { if (!r.ok) throw new Error(`${r.status} ${await r.text()}`); return r.json(); }),
+  setReviewNote: (payload) => fetch('/api/review/note', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(payload),
+  }).then(async r => { if (!r.ok) throw new Error(`${r.status} ${await r.text()}`); return r.json(); }),
   setReviewStatus: (db, record, status) => fetch('/api/review/status', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
