@@ -5,25 +5,30 @@
   import DiagnosisPanel from './lib/DiagnosisPanel.svelte';
   import ReviewQueue from './lib/ReviewQueue.svelte';
   import { api } from './lib/api.js';
-  import { panels, dataDir, showDiagnosis, workspaceMode } from './lib/stores.js';
-
-  let queueAvailable = null;
-  let queueCount = 0;
+  import {
+    panels, dataDir, showDiagnosis, workspaceMode, activeQueue, queueAvailable,
+  } from './lib/stores.js';
 
   onMount(async () => {
     try {
       const data = await api.reviewQueues();
       const queues = data.queues || [];
-      queueAvailable = queues.length > 0;
+      $queueAvailable = queues.length > 0;
       const active = queues.find(item => item.id === data.active_id) || queues[0];
-      queueCount = active ? Number(active.count || 0) : 0;
+      if (active) {
+        $activeQueue = {
+          id: active.id,
+          label: active.label || active.id,
+          count: Number(active.count || 0),
+        };
+      }
     } catch (e) {
-      queueAvailable = false;
+      $queueAvailable = false;
     }
   });
 
   function setMode(mode) {
-    if (mode === 'validation' && queueAvailable === false) return;
+    if (mode === 'validation' && $queueAvailable === false) return;
     workspaceMode.set(mode);
     try {
       const url = new URL(window.location.href);
@@ -48,10 +53,10 @@
       <button class="mode-tab" class:active={$workspaceMode === 'viewer'}
         on:click={() => setMode('viewer')}>Viewer</button>
       <button class="mode-tab" class:active={$workspaceMode === 'validation'}
-        disabled={queueAvailable === false}
-        title={queueAvailable === false ? 'No review queue configured' : 'Queue-driven validation workspace'}
+        disabled={$queueAvailable === false}
+        title={$queueAvailable === false ? 'No review queue configured' : 'Queue-driven validation workspace'}
         on:click={() => setMode('validation')}>
-        Validation{queueCount ? ` (${queueCount.toLocaleString()})` : ''}
+        Validation{$activeQueue.count ? ` (${$activeQueue.count.toLocaleString()})` : ''}
       </button>
     </nav>
   </div>
@@ -117,6 +122,9 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  @media (max-width: 1200px) {
+    .nav-hint { display: none; }
   }
   .diagnosis-card {
     width: 460px;

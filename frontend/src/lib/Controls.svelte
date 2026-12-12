@@ -44,7 +44,7 @@
   let pendingLead = null;
   const LIMIT = 50;
 
-  $: if ($db) onDbChange();
+  $: onDbChange($db);
   $: if ($record) onRecordChange();
   $: if ($reviewTarget && $reviewTarget.token !== handledReviewToken) {
     handledReviewToken = $reviewTarget.token;
@@ -122,13 +122,12 @@
     configLoading = false;
   }
 
-  async function onDbChange() {
-    if (!$db) return;
+  async function onDbChange(dbName) {
     clearTimeout(recTimer);
     clearTimeout(recBlurTimer);
     recTimer = null;
     recBlurTimer = null;
-    recWidthPx = recWidthByDb[$db] || REC_WIDTH_MIN;
+    recWidthPx = dbName ? (recWidthByDb[dbName] || REC_WIDTH_MIN) : REC_WIDTH_MIN;
     recQuery = '';
     recFilter = '';
     recResults = [];
@@ -143,7 +142,9 @@
     $enabledSources = {};
     newLead = '';
 
-    if (pendingReview && pendingReview.db === $db) {
+    if (!dbName) return;
+
+    if (pendingReview && pendingReview.db === dbName) {
       const target = pendingReview;
       pendingReview = null;
       recResults = [target.record];
@@ -504,7 +505,7 @@
   </div>
 {:else}
   <div class="controls">
-    <div class="ctrl-group">
+    <div class="ctrl-group db-ctrl">
       <label for="db-select">Database</label>
       <select id="db-select" bind:value={$db}>
         <option value="">— Select —</option>
@@ -523,7 +524,7 @@
           title="Previous record" aria-label="Previous record">◀</button>
         <input id="rec-search" type="text" placeholder="Search or browse records…"
           bind:this={recInputEl} bind:value={recQuery} title={recQuery}
-          style="width:{recWidthPx}px"
+          style="max-width:{recWidthPx}px"
           on:input={onRecInput}
           on:blur={onRecBlur}
           on:focus={onRecFocus}>
@@ -554,23 +555,7 @@
       {/if}
     </div>
 
-    {#if $workspaceMode === 'validation'}
-      <div class="ctrl-group flag-ctrl">
-        <span class="ctrl-label">Record flag</span>
-        <div class="flag-row">
-          <button class="flag-btn" class:active={recordFlagged} on:click={toggleFlag}
-            disabled={!$record || flagSaving}
-            title={recordFlagged ? 'Clear the flag on this record' : 'Flag this record for exclusion review'}>
-            <span class="flag-icon">⚑</span>{recordFlagged ? 'FLAGGED' : 'Flag'}
-          </button>
-          <a class="flag-export" href="/api/flags/export" download title="Download all flags as JSON">JSON</a>
-          <a class="flag-export" href="/api/flags/export?format=csv" download title="Download all flags as CSV">CSV</a>
-        </div>
-        {#if flagError}<span class="flag-error">{flagError}</span>{/if}
-      </div>
-    {/if}
-
-    <div class="ctrl-group">
+    <div class="ctrl-group lead-ctrl">
       <label for="add-lead-select">Add Lead</label>
       <select id="add-lead-select" bind:value={newLead} on:change={addPanel}>
         <option value="">— Select —</option>
@@ -580,7 +565,7 @@
       </select>
     </div>
 
-    <div class="ctrl-group auto-dropdown">
+    <div class="ctrl-group auto-dropdown auto-ctrl">
       <span class="ctrl-label">Auto-populate</span>
       <button type="button" class="auto-summary" class:active={$autoPopulate}
         on:click={() => autoOpen = !autoOpen} aria-expanded={autoOpen}>
@@ -611,7 +596,7 @@
       {/if}
     </div>
 
-    <div class="ctrl-group">
+    <div class="ctrl-group perf-ctrl">
       <span class="ctrl-label">Performance</span>
       <label class="toggle" title="Static, downsampled, annotation-free charts. Disables zoom and hover, and avoids creating WebGL contexts while you scan many leads.">
         <input type="checkbox" bind:checked={$overviewMode}>
@@ -619,7 +604,7 @@
       </label>
     </div>
 
-    <div class="ctrl-group compare-ctrl">
+    <div class="ctrl-group compare-ctrl nav-ctrl">
       <span class="ctrl-label">Record navigation</span>
       <label class="toggle" title="Keep existing lead panels when a record is selected from the list. Quick ◀/▶ steps always start with a fresh lead layout.">
         <input type="checkbox" checked={$keepPanels} on:change={onKeepPanelsChange}>
@@ -634,6 +619,22 @@
         Show diagnosis
       </label>
     </div>
+
+    {#if $workspaceMode === 'validation'}
+      <div class="ctrl-group flag-ctrl">
+        <span class="ctrl-label">Record flag</span>
+        <div class="flag-row">
+          <button class="flag-btn" class:active={recordFlagged} on:click={toggleFlag}
+            disabled={!$record || flagSaving}
+            title={recordFlagged ? 'Clear the flag on this record' : 'Flag this record for exclusion review'}>
+            <span class="flag-icon">⚑</span>{recordFlagged ? 'FLAGGED' : 'Flag'}
+          </button>
+          <a class="flag-export" href="/api/flags/export" download title="Download all flags as JSON">JSON</a>
+          <a class="flag-export" href="/api/flags/export?format=csv" download title="Download all flags as CSV">CSV</a>
+        </div>
+        {#if flagError}<span class="flag-error">{flagError}</span>{/if}
+      </div>
+    {/if}
   </div>
 {/if}
 
@@ -677,23 +678,64 @@
   .dir-help code {
     background: #f0f0f0; padding: 1px 4px; border-radius: 3px; font-size: 11px;
   }
-  .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin-bottom: 8px; }
-  .ctrl-group { display: flex; flex-direction: column; gap: 3px; position: relative; }
+  .controls {
+    display: grid;
+    grid-template-columns:
+      minmax(170px, 1.1fr) minmax(320px, 1.8fr)
+      minmax(120px, 0.7fr) minmax(140px, 0.8fr);
+    grid-template-areas:
+      "db record lead auto"
+      "perf nav diag flag";
+    gap: 10px 16px;
+    align-items: start;
+    margin-bottom: 8px;
+  }
+  .db-ctrl { grid-area: db; }
+  .record-ctrl { grid-area: record; min-width: 0; }
+  .lead-ctrl { grid-area: lead; }
+  .auto-ctrl { grid-area: auto; }
+  .perf-ctrl { grid-area: perf; }
+  .nav-ctrl { grid-area: nav; }
+  .diag-ctrl { grid-area: diag; }
+  .flag-ctrl { grid-area: flag; }
+  .ctrl-group { display: flex; flex-direction: column; gap: 3px; position: relative; min-width: 0; }
   .ctrl-group label, .ctrl-group .ctrl-label { font-size: 11px; font-weight: 600; color: #666; text-transform: uppercase; letter-spacing: 0.5px; }
   .ctrl-group select, .ctrl-group input:not([type="checkbox"]) {
     padding: 5px 8px; border: 1px solid #ccc; border-radius: 4px;
-    font-size: 13px; min-width: 220px; background: white;
+    font-size: 13px; min-width: 0; width: 100%; background: white;
   }
   .ctrl-group input[type="checkbox"] {
     min-width: 0; width: auto; padding: 0; margin: 0;
     border: none; background: transparent; accent-color: #1f77b4;
   }
-  .ctrl-group select { min-width: 100px; }
-  .diag-ctrl { margin-left: auto; }
-  .record-ctrl { flex: 0 0 auto; }
-  .rec-search-wrap { display: flex; align-items: center; gap: 4px; }
+  .ctrl-group select { min-width: 0; }
+  .rec-search-wrap { display: flex; align-items: center; gap: 4px; min-width: 0; }
   .ctrl-group .rec-search-wrap input {
-    flex: 0 0 auto; min-width: 240px; width: 240px;
+    flex: 1 1 auto; min-width: 120px; width: 100%;
+  }
+  @media (max-width: 1100px) {
+    .controls {
+      grid-template-columns: minmax(160px, 1fr) minmax(280px, 1.6fr);
+      grid-template-areas:
+        "db record"
+        "lead auto"
+        "perf nav"
+        "diag flag";
+    }
+  }
+  @media (max-width: 720px) {
+    .controls {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-areas:
+        "db"
+        "record"
+        "lead"
+        "auto"
+        "perf"
+        "nav"
+        "diag"
+        "flag";
+    }
   }
   .rec-position {
     margin-left: 6px;

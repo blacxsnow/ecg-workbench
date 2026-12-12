@@ -16,6 +16,11 @@ export const flags = writable({});
 // request from repeated renders of the same target.
 export const reviewTarget = writable(null);
 
+// Active review queue metadata, shared by the header mode switch and the queue
+// card so both show the same label and count after a queue change.
+export const activeQueue = writable({ id: '', label: '', count: 0 });
+export const queueAvailable = writable(null);
+
 export const dbs = writable([]);
 export const records = writable([]);
 export const leads = writable([]);

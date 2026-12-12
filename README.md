@@ -45,8 +45,10 @@ python -m workbench.app
 5. Select a record and lead to view the signal.
 6. Toggle annotation sources on/off.
 7. The **Show diagnosis** toggle is in the controls row and is off by default;
-   enabling it opens a fixed-size diagnosis card at the top right. The data
-   folder is shown as a small line above the "ECG Workbench" title.
+   enabling it opens a fixed-size diagnosis card at the top right. If no record
+   is selected, or the record has no diagnostic labels, the card shows
+   **No diagnostic data in the record/lead**. The data folder is shown as a
+   small line above the "ECG Workbench" title.
 8. Use multi-lead view by adding leads with the "Add Lead" control.
 9. Use **Keep leads across record changes** to preserve the current panel layout when switching records from the list. When enabled, every current-record lead remains available in the Add Lead dropdown, even if that lead is already displayed; this allows duplicate panels for direct lead-to-lead comparison. Panels whose lead is absent from the new record show a clear "not available" message. Quick ◀/▶ steps ignore this setting and reset the layout.
 10. Use the **Auto-populate** dropdown to create panels automatically for the selected lead groups (`All`, `I`, `II`, `III`, `aVR`, `aVL`, `aVF`, `V1–V6`). Auto-populate is enabled by default and can be turned off from the dropdown; it is applied when a record is selected and when the lead-group selection changes.
@@ -113,6 +115,8 @@ export ECG_REVIEW_QUEUE_DIR=/path/to/queues
 ```
 
 The header gains a queue selector and shows the active label and count.
+Changing the selector switches the active queue immediately and reloads its
+rows; the queue heading and Validation tab count follow the selection.
 A single `--review-queue` / `ECG_REVIEW_QUEUE` path remains supported and
 takes precedence over the directory.
 

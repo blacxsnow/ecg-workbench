@@ -4,29 +4,54 @@
 
   let diagnosis = null;
   let loading = false;
+  let loadSeq = 0;
 
-  $: if ($db && $record) load();
-  $: if (!$db || !$record) diagnosis = null;
+  $: if ($db && $record) load($db, $record);
+  $: if (!$db || !$record) {
+    loadSeq += 1;
+    diagnosis = null;
+    loading = false;
+  }
 
-  async function load() {
+  function hasValue(value) {
+    if (value === null || value === undefined) return false;
+    if (typeof value === 'string') return value.trim() !== '';
+    if (Array.isArray(value)) return value.length > 0;
+    if (typeof value === 'object') return Object.values(value).some(hasValue);
+    return true;
+  }
+
+  $: hasContent = !!diagnosis && typeof diagnosis === 'object'
+    && Object.values(diagnosis).some(hasValue);
+
+  async function load(dbName, recordName) {
+    const seq = ++loadSeq;
     loading = true;
+    diagnosis = null;
     try {
-      const resp = await api.diagnosis($db, $record);
+      const resp = await api.diagnosis(dbName, recordName);
+      if (seq !== loadSeq) return;
       diagnosis = resp.diagnosis || null;
     } catch {
+      if (seq !== loadSeq) return;
       diagnosis = null;
+    } finally {
+      if (seq === loadSeq) loading = false;
     }
-    loading = false;
   }
 </script>
 
-{#if loading}
-  <div class="diag-panel"><span class="loading">Loading diagnosis…</span></div>
-{:else if diagnosis}
+{#if !$db || !$record}
+  <div class="diag-panel empty"><span>No diagnostic data in the record/lead</span></div>
+{:else if loading}
+  <div class="diag-panel empty"><span class="loading">Loading diagnosis…</span></div>
+{:else if !hasContent}
+  <div class="diag-panel empty"><span>No diagnostic data in the record/lead</span></div>
+{:else}
   <div class="diag-panel">
     <h4>Diagnosis</h4>
 
-    {#if diagnosis.scp_codes}
+    {#if Array.isArray(diagnosis.scp_codes) && diagnosis.scp_codes.length > 0}
       <div class="diag-section">
         <span class="label">Report</span>
         <span class="value">{diagnosis.report || '—'}</span>
@@ -45,7 +70,7 @@
           {/each}
         </div>
       </div>
-    {:else if diagnosis.dx_codes}
+    {:else if Array.isArray(diagnosis.dx_codes) && diagnosis.dx_codes.length > 0}
       {#if diagnosis.age}
         <div class="diag-section">
           <span class="label">Age / Sex</span>
@@ -62,7 +87,7 @@
       </div>
     {:else}
       {#each Object.entries(diagnosis) as [key, val]}
-        {#if val}
+        {#if hasValue(val)}
           <div class="diag-section">
             <span class="label">{key}</span>
             <span class="value">{val}</span>
@@ -81,6 +106,18 @@
     box-shadow: 0 1px 3px rgba(0,0,0,0.1);
     margin-bottom: 8px;
     font-size: 12px;
+  }
+  .diag-panel.empty {
+    box-sizing: border-box;
+    height: 100%;
+    margin-bottom: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: none;
+    color: #999;
+    font-style: italic;
+    text-align: center;
   }
   h4 { font-size: 13px; color: #333; margin-bottom: 6px; }
   .loading { color: #999; font-style: italic; }

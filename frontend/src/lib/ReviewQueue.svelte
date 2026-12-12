@@ -1,7 +1,9 @@
 <script>
   import { onMount, onDestroy, tick } from 'svelte';
   import { api } from './api.js';
-  import { db, record, reviewTarget, panels, leads } from './stores.js';
+  import {
+    db, record, reviewTarget, panels, leads, activeQueue, queueAvailable,
+  } from './stores.js';
 
   const LIMIT = 50;
 
@@ -38,6 +40,19 @@
   let noteDraft = '';
   let noteStatus = '';
   let noteFor = '';
+  let switching = false;
+
+  function queueName(label) {
+    return String(label || '').replace(/\s*·\s*[\d,]+\s*$/, '').trim();
+  }
+
+  function publishActiveQueue() {
+    $activeQueue = {
+      id: queueId,
+      label: queueLabel || queueId,
+      count: Number(queueTotal || total || 0),
+    };
+  }
 
   function rowKey(row) {
     return `${row.db}::${row.record}::${row.review_segment ?? 0}::${row.lead || ''}`;
@@ -120,26 +135,67 @@
     try {
       const data = await api.reviewQueues();
       queues = data.queues || [];
+      $queueAvailable = queues.length > 0;
       if (!queueId) queueId = data.active_id || queues[0]?.id || '';
+      const active = queues.find(item => item.id === queueId) || queues[0];
+      if (active) {
+        queueLabel = active.label || active.id;
+        queueTotal = Number(active.count || 0);
+        publishActiveQueue();
+      }
     } catch (e) {
       queues = [];
+      $queueAvailable = false;
     }
   }
 
   async function onQueueChange(event) {
     const id = event.target.value;
-    if (!id || id === queueId) return;
+    if (!id || id === queueId || switching) return;
+
+    const previous = {
+      id: queueId,
+      label: queueLabel,
+      total: queueTotal,
+    };
+    const selected = queues.find(item => item.id === id);
+
+    switching = true;
     busy = true;
+    error = '';
+
+    // Update the selector, heading and header count immediately. Switching a
+    // large queue can take a moment, and the old queue's label must not remain
+    // beside the new selection.
+    queueId = id;
+    queueLabel = selected?.label || id;
+    queueTotal = Number(selected?.count || 0);
+    offset = 0;
+    rows = [];
+    total = 0;
+    dbFilter = '';
+    flagFilter = '';
+    leadStatus = '';
+    special = '';
+    query = '';
+    clearTimeout(queryTimer);
+    publishActiveQueue();
+
     try {
-      await api.setReviewQueue(id);
-      queueId = id;
-      const selected = queues.find(item => item.id === id);
-      queueLabel = selected?.label || id;
-      offset = 0;
+      try {
+        await api.setReviewQueue(id);
+      } catch (e) {
+        queueId = previous.id;
+        queueLabel = previous.label;
+        queueTotal = previous.total;
+        publishActiveQueue();
+        error = String(e.message || e);
+        await loadQueue();
+        return;
+      }
       await loadQueue();
-    } catch (e) {
-      error = String(e.message || e);
     } finally {
+      switching = false;
       busy = false;
     }
   }
@@ -201,6 +257,7 @@
       queueCreated = data.queue_created || queueCreated;
       queueTotal = data.queue_total || total;
       facets = data.facets || { datasets: [], flags: [] };
+      publishActiveQueue();
       if (configured && rows.length === 0 && total > 0 && offset >= total) {
         offset = Math.max(0, Math.floor((total - 1) / LIMIT) * LIMIT);
         await loadQueue();
@@ -387,16 +444,17 @@
       {#if queues.length > 1}
         <label class="queue-picker" title="Queue directory">
           <span>Queue</span>
-          <select bind:value={queueId} on:change={onQueueChange}>
+          <select value={queueId} on:change={onQueueChange} disabled={switching}>
             {#each queues as item}
-              <option value={item.id}>{item.label}</option>
+              <option value={item.id}>{queueName(item.label)}</option>
             {/each}
           </select>
         </label>
       {/if}
       <button class="review-title" on:click={() => open = !open} aria-expanded={open}>
         <span class="caret">{open ? '▾' : '▸'}</span>
-        <span>{queueLabel || 'Review queue'}</span>
+        <span>{queueName(queueLabel) || 'Review queue'}</span>
+        {#if queueTotal}<span class="queue-size">· {queueTotal.toLocaleString()}</span>{/if}
         <span class="review-count">{total.toLocaleString()} matching</span>
       </button>
       <div class="review-progress" title="Priority leads decided">
@@ -575,6 +633,7 @@
     font-size: 11px; font-weight: 500; color: #888;
     padding-left: 2px; letter-spacing: 0;
   }
+  .queue-size { font-size: 11px; font-weight: 600; color: #666; }
   .review-progress { display: flex; align-items: center; gap: 8px; margin-left: auto; min-width: 220px; }
   .progress-label { font-size: 11px; color: #666; white-space: nowrap; }
   .progress-track {
