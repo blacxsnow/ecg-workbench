@@ -78,6 +78,13 @@ export const ANNOTATION_LABELS = {
   pu: 'P-wave',
   delineation: 'Delineation',
   user: 'User Annotations',
+  queue_consensus2: 'Queue consensus ≥2',
+  queue_xqrs: 'Queue XQRS',
+  queue_neurokit2: 'Queue NeuroKit2',
+  queue_openecg_rpeak: 'Queue OpenECG R-peak',
+  queue_openecg_est: 'Queue OpenECG QRS',
+  queue_yolo_est: 'Queue YOLO-1D',
+  queue_semiseg_est: 'Queue SemiSeg',
 };
 
 export const COLORS = {
@@ -89,4 +96,6 @@ export const COLORS = {
 export const SYMBOL_MAP = {
   '(': 'triangle-left', 'p': 'star', ')': 'triangle-right',
   'N': 'circle', 't': 'diamond', 'u': 'hexagram', '|': 'x',
+  'C': 'circle', 'X': 'x', 'K': 'diamond', 'O': 'star',
+  'E': 'hexagram', 'Y': 'triangle-left', 'S': 'triangle-right',
 };

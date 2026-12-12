@@ -162,7 +162,9 @@
             const idx = s - d.segment_start;
             return idx >= 0 && idx < d.signal.length ? d.signal[idx] : null;
           });
-          const label = SYMBOL_LABELS[sym] || sym;
+          const label = source.startsWith('queue_')
+            ? (ANNOTATION_LABELS[source] || source)
+            : (SYMBOL_LABELS[sym] || sym);
           traces.push({
             x: g.time,
             y,

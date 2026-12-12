@@ -103,6 +103,13 @@ The header gains a queue selector and shows the active label and count.
 A single `--review-queue` / `ECG_REVIEW_QUEUE` path remains supported and
 takes precedence over the directory.
 
+An optional `events` sidecar (JSON, keyed by `db::record::segment`) adds
+native marker tracks to the waveform: one annotation source per strategy
+(`queue_consensus2`, `queue_xqrs`, `queue_neurokit2`, `queue_openecg_rpeak`,
+`queue_openecg_est`, `queue_yolo_est`, `queue_semiseg_est`). The markers are
+rendered by the normal annotation layer, so no overlay PNG has to be
+generated. The source labels can be toggled in the lead panel.
+
 Queue-specific notes are stored separately from record/lead flags and
 decisions:
 

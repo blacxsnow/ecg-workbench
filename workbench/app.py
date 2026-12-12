@@ -33,6 +33,7 @@ from workbench.review import (
     queue_notes_path,
     queue_registry,
     queue_stats,
+    review_queue_dir,
     review_queue_path,
     review_status_path,
     set_active_queue,
@@ -49,6 +50,7 @@ app.config['JSON_SORT_KEYS'] = False
 
 _adapter_cache = {}
 _sig_cache = {}
+_queue_event_cache = {}
 
 
 def _get_db_registry():
@@ -76,6 +78,43 @@ def _cached_signal(db_name, record):
         except Exception:
             return None, None, None
     return _sig_cache[key]
+
+
+_QUEUE_EVENT_SYMBOLS = {
+    "consensus2": "C",
+    "xqrs": "X",
+    "neurokit2": "N",
+    "openecg_rpeak": "O",
+    "openecg_est": "E",
+    "yolo_est": "Y",
+    "semiseg_est": "S",
+}
+
+
+def _queue_events(db, record, segment):
+    """Return strategy event times for the active queue, if a sidecar exists."""
+    meta = active_queue_meta() or {}
+    raw = str(meta.get("events") or "").strip()
+    if not raw:
+        return None
+    path = Path(raw)
+    if not path.is_absolute():
+        directory = review_queue_dir()
+        if directory is None:
+            return None
+        path = directory / path
+    try:
+        stat = path.stat()
+    except OSError:
+        return None
+    cached = _queue_event_cache.get(path)
+    if not cached or cached[0] != stat.st_mtime or cached[1] != stat.st_size:
+        try:
+            cached = (stat.st_mtime, stat.st_size, json.loads(path.read_text(encoding="utf-8")))
+        except (OSError, json.JSONDecodeError):
+            return None
+        _queue_event_cache[path] = cached
+    return (cached[2] or {}).get(f"{db}::{record}::{segment}")
 
 
 # ── API Routes ──────────────────────────────────────────────────────────
@@ -764,6 +803,26 @@ def api_segment():
         adapter = _get_adapter(db)
         data = adapter.get_segment(record, lead_idx, seg_idx)
         data['lead_name'] = lead_name
+        queued = _queue_events(db, record, seg_idx)
+        if queued:
+            start = int(data.get('segment_start') or 0)
+            fs = float(data.get('fs') or 1) or 1.0
+            annotations = data.setdefault('annotations', {})
+            for strategy, times in queued.items():
+                samples = []
+                for value in times:
+                    sample = start + int(round(float(value) * fs / 1000.0))
+                    if data['segment_start'] <= sample <= data['segment_end']:
+                        samples.append(sample)
+                if not samples:
+                    continue
+                symbol = _QUEUE_EVENT_SYMBOLS.get(strategy, "?")
+                annotations[f"queue_{strategy}"] = {
+                    'sample': samples,
+                    'time': [(sample - data['segment_start']) / fs for sample in samples],
+                    'symbol': [symbol] * len(samples),
+                    'chan': [0] * len(samples),
+                }
         data['n_segments'] = (sig.shape[0] + int(fields['fs'] * SEGMENT_SEC) - 1) // int(fields['fs'] * SEGMENT_SEC)
 
         return jsonify(data)
