@@ -7,7 +7,10 @@
   import { api } from './lib/api.js';
   import {
     panels, dataDir, showDiagnosis, workspaceMode, activeQueue, queueAvailable,
+    record, leads, leadSources, allSources, enabledSources, reviewTarget,
   } from './lib/stores.js';
+
+  let workspaceReset = 0;
 
   onMount(async () => {
     try {
@@ -28,7 +31,21 @@
   });
 
   function setMode(mode) {
+    if (mode === $workspaceMode) return;
     if (mode === 'validation' && $queueAvailable === false) return;
+
+    // Viewer and Validation are separate workspaces. Keep the dataset choice,
+    // but drop the record, lead panels and queue target so state cannot leak
+    // from one tab into the other.
+    $record = '';
+    $leads = [];
+    $leadSources = {};
+    $allSources = {};
+    $enabledSources = {};
+    $panels = [];
+    $reviewTarget = null;
+    workspaceReset += 1;
+
     workspaceMode.set(mode);
     try {
       const url = new URL(window.location.href);
@@ -43,9 +60,11 @@
     <div class="data-dir-line" title={$dataDir || 'No data folder selected'}>
       📁 {$dataDir || 'No data folder selected'}
     </div>
-    <div class="nav-hint" title="Quick ◀/▶ record steps clear the current lead panels so rapid stepping stays responsive.">
-      ◀ / ▶ quick steps start with a fresh lead layout
-    </div>
+    {#if $workspaceMode === 'viewer'}
+      <div class="nav-hint" title="Quick ◀/▶ record steps clear the current lead panels so rapid stepping stays responsive.">
+        ◀ / ▶ quick steps start with a fresh lead layout
+      </div>
+    {/if}
   </div>
   <div class="title-row">
     <h1>ECG Workbench</h1>
@@ -60,7 +79,7 @@
       </button>
     </nav>
   </div>
-  <Controls />
+  <Controls resetToken={workspaceReset} />
 </header>
 
 {#if $workspaceMode === 'validation'}
@@ -82,7 +101,9 @@
 
   {#if $panels.length === 0}
     <div class="empty-state">
-      Select a database and record, then add a lead to view the ECG.
+      {$workspaceMode === 'validation'
+        ? 'Select a queue row above to open its ECG.'
+        : 'Select a database and record, then add a lead to view the ECG.'}
     </div>
   {/if}
 

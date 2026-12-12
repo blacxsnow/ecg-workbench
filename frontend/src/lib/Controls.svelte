@@ -31,11 +31,9 @@
   let recInputEl;
   let recWidthPx = 240;
   let recWidthByDb = {};
-  let flagSaving = false;
   const REC_WIDTH_MIN = 240;
   const REC_WIDTH_MAX = 560;
   const REC_WIDTH_PADDING = 30;
-  let flagError = '';
   let recordRequestSeq = 0;
   let autoOpen = false;
   let autoMenuEl;
@@ -43,6 +41,32 @@
   let pendingReview = null;
   let pendingLead = null;
   const LIMIT = 50;
+
+  // The parent increments this on a Viewer/Validation switch so the record
+  // search and any pending queue target do not carry across workspaces.
+  export let resetToken = 0;
+  let lastResetToken = resetToken;
+
+  $: if (resetToken !== lastResetToken) {
+    lastResetToken = resetToken;
+    clearTimeout(recTimer);
+    clearTimeout(recBlurTimer);
+    recTimer = null;
+    recBlurTimer = null;
+    recLoadSeq += 1;
+    recQuery = '';
+    recFilter = '';
+    recResults = [];
+    recTotal = 0;
+    recLoading = false;
+    recOpen = false;
+    recOffset = 0;
+    newLead = '';
+    autoOpen = false;
+    pendingReview = null;
+    pendingLead = null;
+    handledReviewToken = 0;
+  }
 
   $: onDbChange($db);
   $: if ($record) onRecordChange();
@@ -69,8 +93,6 @@
       ? recordIndex < recResults.length - 1 || recOffset + LIMIT < recTotal
       : true
   );
-  $: flagKey = $db && $record ? `${$db}::${$record}` : '';
-  $: recordFlagged = !!(flagKey && $flags[flagKey]?.flagged);
   $: recPosition = recordIndex >= 0 ? recOffset + recordIndex + 1 : null;
   $: recPositionLabel = `${recPosition === null ? '—' : recPosition.toLocaleString()} / ${recTotal.toLocaleString()}`;
 
@@ -419,34 +441,6 @@
     return name.length > 60 ? '…' + name.slice(-59) : name;
   }
 
-  async function toggleFlag() {
-    if (!$db || !$record || flagSaving) return;
-    const dbName = $db;
-    const recordName = $record;
-    const key = flagKey;
-    const next = !recordFlagged;
-    flagSaving = true;
-    flagError = '';
-    try {
-      const result = await api.setFlag(dbName, recordName, next);
-      const updated = { ...$flags };
-      if (next) {
-        updated[key] = {
-          db: dbName,
-          record: recordName,
-          flagged: true,
-          updated_at: result.updated_at || new Date().toISOString(),
-        };
-      } else {
-        delete updated[key];
-      }
-      $flags = updated;
-    } catch (e) {
-      flagError = String(e.message || e);
-    }
-    flagSaving = false;
-  }
-
   function quickSelectRecord(r) {
     // ◀/▶ stepping always starts with a fresh lead layout. Keeping a full
     // panel set across rapid steps would reload every lead for every record.
@@ -503,7 +497,7 @@
       <p>Or launch with: <code>python -m workbench.app -d /path/to/ecg_data</code></p>
     </details>
   </div>
-{:else}
+{:else if $workspaceMode === 'viewer'}
   <div class="controls">
     <div class="ctrl-group db-ctrl">
       <label for="db-select">Database</label>
@@ -619,22 +613,6 @@
         Show diagnosis
       </label>
     </div>
-
-    {#if $workspaceMode === 'validation'}
-      <div class="ctrl-group flag-ctrl">
-        <span class="ctrl-label">Record flag</span>
-        <div class="flag-row">
-          <button class="flag-btn" class:active={recordFlagged} on:click={toggleFlag}
-            disabled={!$record || flagSaving}
-            title={recordFlagged ? 'Clear the flag on this record' : 'Flag this record for exclusion review'}>
-            <span class="flag-icon">⚑</span>{recordFlagged ? 'FLAGGED' : 'Flag'}
-          </button>
-          <a class="flag-export" href="/api/flags/export" download title="Download all flags as JSON">JSON</a>
-          <a class="flag-export" href="/api/flags/export?format=csv" download title="Download all flags as CSV">CSV</a>
-        </div>
-        {#if flagError}<span class="flag-error">{flagError}</span>{/if}
-      </div>
-    {/if}
   </div>
 {/if}
 
@@ -685,7 +663,7 @@
       minmax(120px, 0.7fr) minmax(140px, 0.8fr);
     grid-template-areas:
       "db record lead auto"
-      "perf nav diag flag";
+      "perf nav diag diag";
     gap: 10px 16px;
     align-items: start;
     margin-bottom: 8px;
@@ -697,7 +675,6 @@
   .perf-ctrl { grid-area: perf; }
   .nav-ctrl { grid-area: nav; }
   .diag-ctrl { grid-area: diag; }
-  .flag-ctrl { grid-area: flag; }
   .ctrl-group { display: flex; flex-direction: column; gap: 3px; position: relative; min-width: 0; }
   .ctrl-group label, .ctrl-group .ctrl-label { font-size: 11px; font-weight: 600; color: #666; text-transform: uppercase; letter-spacing: 0.5px; }
   .ctrl-group select, .ctrl-group input:not([type="checkbox"]) {
@@ -720,7 +697,7 @@
         "db record"
         "lead auto"
         "perf nav"
-        "diag flag";
+        "diag diag";
     }
   }
   @media (max-width: 720px) {
@@ -733,8 +710,7 @@
         "auto"
         "perf"
         "nav"
-        "diag"
-        "flag";
+        "diag";
     }
   }
   .rec-position {
@@ -779,19 +755,6 @@
   .rec-item.flagged { background: #fff6f5; }
   .rec-item.flagged:hover { background: #fdecea; }
   .rec-flag-mark { color: #c62828; margin-right: 4px; }
-  .flag-row { display: flex; align-items: center; gap: 6px; }
-  .flag-btn {
-    display: inline-flex; align-items: center; gap: 5px;
-    padding: 5px 10px; border: 1px solid #ccc; border-radius: 4px;
-    background: white; color: #333; font-size: 13px; cursor: pointer;
-  }
-  .flag-btn:hover:not(:disabled) { background: #fff5f5; border-color: #c62828; }
-  .flag-btn.active { background: #fdecea; border-color: #c62828; color: #c62828; font-weight: 600; }
-  .flag-btn:disabled { opacity: 0.5; cursor: default; }
-  .flag-icon { font-size: 14px; line-height: 1; }
-  .flag-export { font-size: 11px; color: #1f77b4; text-decoration: none; }
-  .flag-export:hover { text-decoration: underline; }
-  .flag-error { color: #c62828; font-size: 11px; }
   .toggle, .lead-check {
     display: inline-flex; align-items: center; gap: 4px;
     font-size: 12px; color: #444; white-space: nowrap;

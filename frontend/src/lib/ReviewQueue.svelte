@@ -3,6 +3,7 @@
   import { api } from './api.js';
   import {
     db, record, reviewTarget, panels, leads, activeQueue, queueAvailable,
+    flags, showDiagnosis, overviewMode,
   } from './stores.js';
 
   const LIMIT = 50;
@@ -41,6 +42,8 @@
   let noteStatus = '';
   let noteFor = '';
   let switching = false;
+  let flagSaving = false;
+  let flagError = '';
 
   function queueName(label) {
     return String(label || '').replace(/\s*·\s*[\d,]+\s*$/, '').trim();
@@ -66,6 +69,8 @@
   );
   $: currentRow = recordCandidates.find(row => rowKey(row) === targetKey) || recordCandidates[0];
   $: currentKey = currentRow ? rowKey(currentRow) : (targetKey || ($db && $record ? `${$db}::${$record}` : ''));
+  $: currentFlagKey = currentRow ? `${currentRow.db}::${currentRow.record}` : '';
+  $: currentFlagged = !!(currentFlagKey && $flags[currentFlagKey]?.flagged);
   $: activeLead = $panels[0]?.lead || currentRow?.lead || '';
   $: activeLeadIndex = (() => {
     if (!activeLead) return currentRow?.lead_index ?? null;
@@ -226,6 +231,35 @@
     if (event.key === 'Enter') {
       event.preventDefault();
       event.target.blur();
+    }
+  }
+
+  async function toggleFlag() {
+    if (!currentRow || flagSaving) return;
+    const dbName = currentRow.db;
+    const recordName = currentRow.record;
+    const key = `${dbName}::${recordName}`;
+    const next = !currentFlagged;
+    flagSaving = true;
+    flagError = '';
+    try {
+      const result = await api.setFlag(dbName, recordName, next);
+      const updated = { ...$flags };
+      if (next) {
+        updated[key] = {
+          db: dbName,
+          record: recordName,
+          flagged: true,
+          updated_at: result.updated_at || new Date().toISOString(),
+        };
+      } else {
+        delete updated[key];
+      }
+      $flags = updated;
+    } catch (e) {
+      flagError = String(e.message || e);
+    } finally {
+      flagSaving = false;
     }
   }
 
@@ -526,6 +560,14 @@
           <input type="checkbox" bind:checked={hideReviewed} on:change={resetAndLoad}>
           Hide done
         </label>
+        <label class="review-toggle" title="Static, downsampled charts without annotations while scanning many records">
+          <input type="checkbox" bind:checked={$overviewMode}>
+          Fast overview
+        </label>
+        <label class="review-toggle" title="Show or hide the diagnosis card">
+          <input type="checkbox" bind:checked={$showDiagnosis}>
+          Show diagnosis
+        </label>
         {#if loading}<span class="review-spinner">⌛</span>{/if}
       </div>
 
@@ -538,6 +580,16 @@
               placeholder="Queue-specific context; saved separately from flags">
           </label>
           <span class="note-status">{noteStatus}</span>
+          <div class="queue-flags">
+            <button class="flag-btn" class:active={currentFlagged} on:click={toggleFlag}
+              disabled={flagSaving}
+              title={currentFlagged ? 'Clear the flag on this record' : 'Flag this record for exclusion review'}>
+              <span class="flag-icon">⚑</span>{currentFlagged ? 'FLAGGED' : 'Flag'}
+            </button>
+            <a class="flag-export" href="/api/flags/export" download title="Download all flags as JSON">JSON</a>
+            <a class="flag-export" href="/api/flags/export?format=csv" download title="Download all flags as CSV">CSV</a>
+          </div>
+          {#if flagError}<span class="flag-error">{flagError}</span>{/if}
         </div>
       {/if}
 
@@ -620,13 +672,13 @@
     box-shadow: 0 1px 3px rgba(0,0,0,0.1); overflow: hidden;
   }
   .review-head {
-    display: flex; align-items: center; gap: 14px;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px;
     padding: 8px 12px; background: #f8f9fa; border-bottom: 1px solid #eee;
   }
   .review-title {
-    display: inline-flex; align-items: center; gap: 6px;
+    display: inline-flex; flex: 0 0 auto; align-items: center; gap: 6px;
     padding: 0; border: none; background: transparent; cursor: pointer;
-    font-size: 13px; font-weight: 700; color: #1a1a2e;
+    font-size: 13px; font-weight: 700; color: #1a1a2e; white-space: nowrap;
   }
   .caret { color: #777; font-size: 11px; }
   .review-count {
@@ -642,10 +694,23 @@
   .progress-bar { height: 100%; background: #1f77b4; transition: width 0.2s ease; }
   .queue-picker { display: flex; align-items: center; gap: 4px; font-size: 10px; color: #555; }
   .queue-picker select { max-width: 280px; font-size: 11px; padding: 2px 4px; border: 1px solid #ccc; border-radius: 4px; }
-  .queue-note-row { display: flex; align-items: center; gap: 8px; padding: 5px 12px; border-bottom: 1px solid #eee; background: #fafbfc; }
-  .queue-note-row label { display: flex; align-items: center; gap: 6px; flex: 1; font-size: 10px; color: #666; text-transform: uppercase; letter-spacing: 0.4px; }
+  .queue-note-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 5px 12px; border-bottom: 1px solid #eee; background: #fafbfc; }
+  .queue-note-row label { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 220px; font-size: 10px; color: #666; text-transform: uppercase; letter-spacing: 0.4px; }
   .queue-note-row input { flex: 1; min-width: 160px; padding: 4px 7px; border: 1px solid #ccc; border-radius: 4px; font-size: 12px; text-transform: none; letter-spacing: 0; }
   .note-status { font-size: 10px; color: #2e7d32; min-width: 55px; }
+  .queue-flags { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+  .flag-btn {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 4px 9px; border: 1px solid #ccc; border-radius: 4px;
+    background: white; color: #333; font-size: 12px; cursor: pointer;
+  }
+  .flag-btn:hover:not(:disabled) { background: #fff5f5; border-color: #c62828; }
+  .flag-btn.active { background: #fdecea; border-color: #c62828; color: #c62828; font-weight: 600; }
+  .flag-btn:disabled { opacity: 0.5; cursor: default; }
+  .flag-icon { font-size: 13px; line-height: 1; }
+  .flag-export { font-size: 11px; color: #1f77b4; text-decoration: none; }
+  .flag-export:hover { text-decoration: underline; }
+  .flag-error { color: #c62828; font-size: 11px; }
   .note-chip { padding: 0 5px; border-radius: 8px; background: #fff8e1; color: #8a5a00; font-size: 9px; line-height: 15px; }
   .review-totals { display: flex; gap: 5px; font-size: 10px; white-space: nowrap; }
   .total { padding: 1px 5px; border-radius: 8px; background: #eef1f4; color: #555; }

@@ -44,26 +44,36 @@ python -m workbench.app
    responsive; this is noted by the small hint in the top-right of the header.
 5. Select a record and lead to view the signal.
 6. Toggle annotation sources on/off.
-7. The **Show diagnosis** toggle is in the controls row and is off by default;
-   enabling it opens a fixed-size diagnosis card at the top right. If no record
-   is selected, or the record has no diagnostic labels, the card shows
-   **No diagnostic data in the record/lead**. The data folder is shown as a
-   small line above the "ECG Workbench" title.
+7. The **Show diagnosis** toggle is in the Viewer controls row (and in the
+   Validation queue filters) and is off by default; enabling it opens a
+   fixed-size diagnosis card at the top right. If no record is selected, or the
+   record has no diagnostic labels, the card shows **No diagnostic data in the
+   record/lead**. The data folder is shown as a small line above the "ECG
+   Workbench" title.
 8. Use multi-lead view by adding leads with the "Add Lead" control.
 9. Use **Keep leads across record changes** to preserve the current panel layout when switching records from the list. When enabled, every current-record lead remains available in the Add Lead dropdown, even if that lead is already displayed; this allows duplicate panels for direct lead-to-lead comparison. Panels whose lead is absent from the new record show a clear "not available" message. Quick ◀/▶ steps ignore this setting and reset the layout.
 10. Use the **Auto-populate** dropdown to create panels automatically for the selected lead groups (`All`, `I`, `II`, `III`, `aVR`, `aVL`, `aVF`, `V1–V6`). Auto-populate is enabled by default and can be turned off from the dropdown; it is applied when a record is selected and when the lead-group selection changes.
-11. Enable **Fast overview** in the Performance control for a static, downsampled, annotation-free rendering with zoom and hover disabled. It uses SVG instead of WebGL, so it avoids GPU/WebGL context pressure while scanning many leads; turn it off to restore the interactive charts.
-12. The Record label shows your position in the current list (`5 / 12,345`). Click **Flag** to mark the current record **FLAGGED** for exclusion review; flagged records show a ⚑ in the record browser. Flags are stored in `~/.config/ecg-workbench/flags.json` (override with `--flags-file`) and can be downloaded as JSON or CSV from the flag control.
+11. Enable **Fast overview** in the Viewer Performance control (or the Validation queue filters) for a static, downsampled, annotation-free rendering with zoom and hover disabled. It uses SVG instead of WebGL, so it avoids GPU/WebGL context pressure while scanning many leads; turn it off to restore the interactive charts.
+12. The Record label shows your position in the current list (`5 / 12,345`). In Validation, click **Flag** in the queue note row to mark the current queue record **FLAGGED** for exclusion review; flagged records show a ⚑ in the Viewer record browser. Flags are stored in `~/.config/ecg-workbench/flags.json` (override with `--flags-file`) and can be downloaded as JSON or CSV from the same queue row.
 13. Pass a signal-audit CSV with `--review-queue` to open the **Review queue** panel. It filters by dataset, flag, lead decision and priority, jumps directly to a record and its flagged lead, and records a binary `INCLUDE` / `EXCLUDE` decision per lead.
 
 ## Viewer and Validation modes
 
 The header has a **Viewer | Validation** switch:
 
-- **Viewer** — clean browsing: record/lead controls and ECG panels; the queue
-  card and record-flag controls are hidden.
-- **Validation** — queue selector, filters, queue notes, record flag and
-  JSON/CSV flag exports, plus the ECG panels with native queue event markers.
+- **Viewer** — clean browsing: database/record controls, Add Lead,
+  Auto-populate, Performance, Record navigation, Diagnosis and ECG panels.
+  The queue card and record-flag controls are hidden.
+- **Validation** — queue-driven review: the queue selectors, filters, notes,
+  record flag with JSON/CSV exports, Fast overview and Show diagnosis toggles,
+  plus the ECG panels with native queue event markers. The general
+  database/record/Add Lead/Auto-populate controls are hidden; clicking a
+  queue row is what loads its record and lead.
+
+Switching modes keeps the selected dataset but clears the selected record,
+lead panels and pending queue target, so Viewer leads never appear in
+Validation and vice versa. Validation starts with an empty workspace until a
+queue row is opened.
 
 The mode is persisted in `localStorage` (`ecg-workbench-mode`) and can be set
 directly with `?mode=viewer` or `?mode=validation`. If no queue is configured,
