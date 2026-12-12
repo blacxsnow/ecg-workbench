@@ -54,6 +54,19 @@ python -m workbench.app
 12. The Record label shows your position in the current list (`5 / 12,345`). Click **Flag** to mark the current record **FLAGGED** for exclusion review; flagged records show a ⚑ in the record browser. Flags are stored in `~/.config/ecg-workbench/flags.json` (override with `--flags-file`) and can be downloaded as JSON or CSV from the flag control.
 13. Pass a signal-audit CSV with `--review-queue` to open the **Review queue** panel. It filters by dataset, flag, lead decision and priority, jumps directly to a record and its flagged lead, and records a binary `INCLUDE` / `EXCLUDE` decision per lead.
 
+## Viewer and Validation modes
+
+The header has a **Viewer | Validation** switch:
+
+- **Viewer** — clean browsing: record/lead controls and ECG panels; the queue
+  card and record-flag controls are hidden.
+- **Validation** — queue selector, filters, queue notes, record flag and
+  JSON/CSV flag exports, plus the ECG panels with native queue event markers.
+
+The mode is persisted in `localStorage` (`ecg-workbench-mode`) and can be set
+directly with `?mode=viewer` or `?mode=validation`. If no queue is configured,
+the Validation tab is disabled.
+
 ## Review queues
 
 A review queue is a CSV with at least `db` and `record` columns. Optional

@@ -39,15 +39,25 @@
   let noteStatus = '';
   let noteFor = '';
 
-  $: currentKey = $db && $record ? `${$db}::${$record}` : '';
-  $: currentRow = rows.find(row => `${row.db}::${row.record}` === currentKey);
+  function rowKey(row) {
+    return `${row.db}::${row.record}::${row.review_segment ?? 0}::${row.lead || ''}`;
+  }
+
+  $: targetKey = $reviewTarget
+    ? `${$reviewTarget.db}::${$reviewTarget.record}::${$reviewTarget.segment ?? 0}::${$reviewTarget.lead || ''}`
+    : '';
+  $: recordCandidates = rows.filter(
+    row => `${row.db}::${row.record}` === `${$db}::${$record}`
+  );
+  $: currentRow = recordCandidates.find(row => rowKey(row) === targetKey) || recordCandidates[0];
+  $: currentKey = currentRow ? rowKey(currentRow) : (targetKey || ($db && $record ? `${$db}::${$record}` : ''));
   $: activeLead = $panels[0]?.lead || currentRow?.lead || '';
   $: activeLeadIndex = (() => {
     if (!activeLead) return currentRow?.lead_index ?? null;
     const index = $leads.findIndex(name => name.toLowerCase() === activeLead.toLowerCase());
     return index >= 0 ? index : (currentRow?.lead_index ?? null);
   })();
-  $: currentIndex = rows.findIndex(row => `${row.db}::${row.record}` === currentKey);
+  $: currentIndex = rows.findIndex(row => rowKey(row) === currentKey);
   $: if (currentRow && currentKey !== noteFor) {
     noteFor = currentKey;
     noteDraft = currentRow.note || '';
@@ -379,7 +389,7 @@
           <span>Queue</span>
           <select bind:value={queueId} on:change={onQueueChange}>
             {#each queues as item}
-              <option value={item.id}>{item.label} · {item.count.toLocaleString()}</option>
+              <option value={item.id}>{item.label}</option>
             {/each}
           </select>
         </label>
@@ -479,9 +489,9 @@
       {/if}
 
       <div class="review-list" bind:this={listEl}>
-        {#each rows as row (row.db + '::' + row.record)}
+        {#each rows as row (rowKey(row))}
           <button class="review-item"
-            class:current={`${row.db}::${row.record}` === currentKey}
+            class:current={rowKey(row) === currentKey}
             class:done={row.lead_decision && row.lead_confirmed}
             on:click={() => openRow(row)}
             title={`${row.db}/${row.record}`}>

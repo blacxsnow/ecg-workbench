@@ -40,3 +40,21 @@ export const autoLeads = writable({
   aVF: false,
   precordial: true,
 });
+
+
+// Workspace mode: "viewer" for clean browsing, "validation" for queue-driven
+// review. Persisted in localStorage; the App also accepts ?mode=validation.
+function _initialMode() {
+  try {
+    const fromUrl = new URLSearchParams(window.location.search).get('mode');
+    if (fromUrl === 'viewer' || fromUrl === 'validation') return fromUrl;
+    const saved = window.localStorage.getItem('ecg-workbench-mode');
+    if (saved === 'viewer' || saved === 'validation') return saved;
+  } catch (e) {}
+  return 'viewer';
+}
+
+export const workspaceMode = writable(_initialMode());
+workspaceMode.subscribe((value) => {
+  try { window.localStorage.setItem('ecg-workbench-mode', value); } catch (e) {}
+});

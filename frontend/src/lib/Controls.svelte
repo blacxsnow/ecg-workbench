@@ -5,6 +5,7 @@
     db, record, leads,
     leadSources, allSources, panels, enabledSources,
     keepPanels, autoPopulate, autoLeads, dataDir, showDiagnosis, overviewMode, flags,
+    workspaceMode,
     reviewTarget
   } from './stores.js';
 
@@ -553,19 +554,21 @@
       {/if}
     </div>
 
-    <div class="ctrl-group flag-ctrl">
-      <span class="ctrl-label">Record flag</span>
-      <div class="flag-row">
-        <button class="flag-btn" class:active={recordFlagged} on:click={toggleFlag}
-          disabled={!$record || flagSaving}
-          title={recordFlagged ? 'Clear the flag on this record' : 'Flag this record for exclusion review'}>
-          <span class="flag-icon">⚑</span>{recordFlagged ? 'FLAGGED' : 'Flag'}
-        </button>
-        <a class="flag-export" href="/api/flags/export" download title="Download all flags as JSON">JSON</a>
-        <a class="flag-export" href="/api/flags/export?format=csv" download title="Download all flags as CSV">CSV</a>
+    {#if $workspaceMode === 'validation'}
+      <div class="ctrl-group flag-ctrl">
+        <span class="ctrl-label">Record flag</span>
+        <div class="flag-row">
+          <button class="flag-btn" class:active={recordFlagged} on:click={toggleFlag}
+            disabled={!$record || flagSaving}
+            title={recordFlagged ? 'Clear the flag on this record' : 'Flag this record for exclusion review'}>
+            <span class="flag-icon">⚑</span>{recordFlagged ? 'FLAGGED' : 'Flag'}
+          </button>
+          <a class="flag-export" href="/api/flags/export" download title="Download all flags as JSON">JSON</a>
+          <a class="flag-export" href="/api/flags/export?format=csv" download title="Download all flags as CSV">CSV</a>
+        </div>
+        {#if flagError}<span class="flag-error">{flagError}</span>{/if}
       </div>
-      {#if flagError}<span class="flag-error">{flagError}</span>{/if}
-    </div>
+    {/if}
 
     <div class="ctrl-group">
       <label for="add-lead-select">Add Lead</label>

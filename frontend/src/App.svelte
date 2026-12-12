@@ -1,9 +1,36 @@
 <script>
+  import { onMount } from 'svelte';
   import Controls from './lib/Controls.svelte';
   import LeadPanel from './lib/LeadPanel.svelte';
   import DiagnosisPanel from './lib/DiagnosisPanel.svelte';
   import ReviewQueue from './lib/ReviewQueue.svelte';
-  import { panels, dataDir, showDiagnosis } from './lib/stores.js';
+  import { api } from './lib/api.js';
+  import { panels, dataDir, showDiagnosis, workspaceMode } from './lib/stores.js';
+
+  let queueAvailable = null;
+  let queueCount = 0;
+
+  onMount(async () => {
+    try {
+      const data = await api.reviewQueues();
+      const queues = data.queues || [];
+      queueAvailable = queues.length > 0;
+      const active = queues.find(item => item.id === data.active_id) || queues[0];
+      queueCount = active ? Number(active.count || 0) : 0;
+    } catch (e) {
+      queueAvailable = false;
+    }
+  });
+
+  function setMode(mode) {
+    if (mode === 'validation' && queueAvailable === false) return;
+    workspaceMode.set(mode);
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set('mode', mode);
+      window.history.replaceState({}, '', url);
+    } catch (e) {}
+  }
 </script>
 
 <header>
@@ -15,11 +42,25 @@
       ◀ / ▶ quick steps start with a fresh lead layout
     </div>
   </div>
-  <h1>ECG Workbench</h1>
+  <div class="title-row">
+    <h1>ECG Workbench</h1>
+    <nav class="mode-tabs" aria-label="Workspace mode">
+      <button class="mode-tab" class:active={$workspaceMode === 'viewer'}
+        on:click={() => setMode('viewer')}>Viewer</button>
+      <button class="mode-tab" class:active={$workspaceMode === 'validation'}
+        disabled={queueAvailable === false}
+        title={queueAvailable === false ? 'No review queue configured' : 'Queue-driven validation workspace'}
+        on:click={() => setMode('validation')}>
+        Validation{queueCount ? ` (${queueCount.toLocaleString()})` : ''}
+      </button>
+    </nav>
+  </div>
   <Controls />
 </header>
 
-<ReviewQueue />
+{#if $workspaceMode === 'validation'}
+  <ReviewQueue />
+{/if}
 
 <main>
   {#if $showDiagnosis}
@@ -47,7 +88,13 @@
     background: white; border-radius: 8px; padding: 16px; margin-bottom: 12px;
     box-shadow: 0 1px 3px rgba(0,0,0,0.1);
   }
-  header h1 { font-size: 18px; margin-bottom: 12px; color: #1a1a2e; }
+  header h1 { font-size: 18px; margin: 0; color: #1a1a2e; }
+  .title-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+  .mode-tabs { display: inline-flex; background: #eef1f4; border-radius: 6px; padding: 2px; gap: 2px; }
+  .mode-tab { border: none; background: transparent; color: #555; font-size: 12px; padding: 5px 12px; border-radius: 4px; cursor: pointer; }
+  .mode-tab.active { background: white; color: #1a1a2e; box-shadow: 0 1px 2px rgba(0,0,0,0.12); font-weight: 600; }
+  .mode-tab:disabled { color: #aaa; cursor: not-allowed; }
+  .mode-tab:not(.active):hover:enabled { color: #1f77b4; }
   .panels { margin-bottom: 8px; }
   .header-meta {
     display: flex; justify-content: space-between; align-items: baseline;
