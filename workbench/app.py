@@ -46,6 +46,46 @@ from workbench.review import (
 app = Flask(__name__)
 app.config['JSON_SORT_KEYS'] = False
 
+
+def _env_flag(name: str) -> bool:
+    return str(os.environ.get(name, '')).strip().lower() in {'1', 'true', 'yes', 'on'}
+
+
+# View-only disables Validation and every write endpoint. It is intended for
+# read-only LAN hosting of the Viewer.
+_VIEW_ONLY = _env_flag('ECG_VIEW_ONLY')
+
+
+def view_only() -> bool:
+    return _VIEW_ONLY
+
+
+def set_view_only(enabled: bool = True) -> None:
+    global _VIEW_ONLY
+    _VIEW_ONLY = bool(enabled)
+
+
+@app.before_request
+def _view_only_guard():
+    if not _VIEW_ONLY:
+        return None
+    # Queue metadata is harmless and lets a stale ?mode=validation link fail
+    # cleanly; all other review endpoints and every write are blocked.
+    if request.path == '/api/review/queues':
+        return jsonify({
+            'queues': [],
+            'active_id': '',
+            'queue_dir': '',
+            'notes_path': '',
+            'view_only': True,
+        })
+    if request.path.startswith('/api/review'):
+        return jsonify({'error': 'view-only mode'}), 403
+    if request.method in {'POST', 'PUT', 'PATCH', 'DELETE'}:
+        return jsonify({'error': 'view-only mode'}), 403
+    return None
+
+
 # ── Dataset discovery ──────────────────────────────────────────────────
 
 _adapter_cache = {}
@@ -141,6 +181,7 @@ def api_config_get():
     return jsonify({
         'data_dir': data_dir,
         'dataset_count': len(registry),
+        'view_only': _VIEW_ONLY,
     })
 
 
@@ -890,6 +931,10 @@ def main():
     parser.add_argument('--port', type=int, default=5000, help='Server port (default: 5000)')
     parser.add_argument('--host', default='127.0.0.1',
                         help='Bind address (default: 127.0.0.1; use 0.0.0.0 to expose)')
+    parser.add_argument('--lan', action='store_true',
+                        help='Bind to 0.0.0.0 so the Viewer is reachable on the LAN')
+    parser.add_argument('--view-only', action='store_true',
+                        help='Viewer only: disable Validation and all write APIs')
     parser.add_argument('--flags-file', default=None,
                         help='JSON file for record flags (default: ~/.config/ecg-workbench/flags.json)')
     parser.add_argument('--review-queue', default=None,
@@ -903,6 +948,10 @@ def main():
     parser.add_argument('--lead-decisions', default=None,
                         help='JSON file for per-lead INCLUDE/EXCLUDE state (or $ECG_LEAD_DECISIONS)')
     args = parser.parse_args()
+
+    if args.view_only:
+        set_view_only(True)
+    host = '0.0.0.0' if args.lan else args.host
 
     if args.flags_file:
         os.environ['ECG_FLAGS_FILE'] = str(Path(args.flags_file).expanduser())
@@ -925,16 +974,21 @@ def main():
 
     data_dir = get_data_dir()
     print(f'Flag file: {flags_path()}')
-    queue_path = review_queue_path()
-    if queue_path:
-        _, queue_rows = load_queue()
-        meta = active_queue_meta() or {}
-        print(f'Review queue: {meta.get("label", queue_path.stem)} [{meta.get("id", "")}] ({len(queue_rows):,} rows)')
-        print(f'Queue notes: {queue_notes_path()}')
-        print(f'Review state: {review_status_path()}')
-        print(f'Lead decisions: {lead_decisions_path()}')
+    if view_only():
+        print('Mode: view-only (Validation and write APIs disabled)')
+        print('Review queue: disabled in view-only mode')
     else:
-        print('Review queue: not configured (--review-queue or $ECG_REVIEW_QUEUE)')
+        print('Mode: read/write')
+        queue_path = review_queue_path()
+        if queue_path:
+            _, queue_rows = load_queue()
+            meta = active_queue_meta() or {}
+            print(f'Review queue: {meta.get("label", queue_path.stem)} [{meta.get("id", "")}] ({len(queue_rows):,} rows)')
+            print(f'Queue notes: {queue_notes_path()}')
+            print(f'Review state: {review_status_path()}')
+            print(f'Lead decisions: {lead_decisions_path()}')
+        else:
+            print('Review queue: not configured (--review-queue or $ECG_REVIEW_QUEUE)')
     registry = _get_db_registry()
     if registry:
         print(f'ECG data directory: {data_dir}')
@@ -946,11 +1000,18 @@ def main():
         print(f'No datasets discovered.')
         print('Pass --data-dir /path/to/ecg_data or set ECG_DATA_DIR.')
 
+    if host == '0.0.0.0':
+        print(f'Listening on http://0.0.0.0:{args.port} (LAN)')
+    else:
+        print(f'Listening on http://{host}:{args.port}')
+    if not view_only():
+        print('View-only hosting: add --view-only --lan')
+
     if os.environ.get('USE_FLASK'):
-        app.run(host=args.host, port=args.port, debug=False, threaded=True)
+        app.run(host=host, port=args.port, debug=False, threaded=True)
     else:
         from waitress import serve
-        serve(app, host=args.host, port=args.port, threads=8)
+        serve(app, host=host, port=args.port, threads=8)
 
 
 if __name__ == '__main__':

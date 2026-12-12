@@ -21,6 +21,10 @@ export const reviewTarget = writable(null);
 export const activeQueue = writable({ id: '', label: '', count: 0 });
 export const queueAvailable = writable(null);
 
+// Server capability: true when launched with --view-only. Validation and all
+// write controls are hidden in that mode.
+export const viewOnly = writable(false);
+
 export const dbs = writable([]);
 export const records = writable([]);
 export const leads = writable([]);

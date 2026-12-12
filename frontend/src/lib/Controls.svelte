@@ -5,7 +5,7 @@
     db, record, leads,
     leadSources, allSources, panels, enabledSources,
     keepPanels, autoPopulate, autoLeads, dataDir, showDiagnosis, overviewMode, flags,
-    workspaceMode,
+    workspaceMode, viewOnly,
     reviewTarget
   } from './stores.js';
 
@@ -111,6 +111,7 @@
     try {
       const cfg = await api.config();
       $dataDir = cfg.data_dir;
+      $viewOnly = !!cfg.view_only;
       configLoaded = true;
       if (cfg.dataset_count > 0) {
         await loadDbs();
@@ -125,7 +126,7 @@
   }
 
   async function changeDataDir() {
-    if (!newDataDir.trim()) return;
+    if ($viewOnly || !newDataDir.trim()) return;
     configLoading = true;
     configError = '';
     try {
@@ -475,27 +476,31 @@
     <div class="no-data-icon">📂</div>
     <h3>No ECG datasets found</h3>
     <p class="no-data-dir">Current folder: <code>{$dataDir || '(not set)'}</code></p>
-    <p>Enter the path to a folder containing ECG datasets:</p>
-    <div class="dir-input-row">
-      <input type="text" placeholder="/path/to/ecg_data"
-        bind:value={newDataDir}
-        on:keydown={(e) => { if (e.key === 'Enter') changeDataDir(); }}>
-      <button on:click={changeDataDir} disabled={configLoading || !newDataDir.trim()}>
-        {configLoading ? 'Scanning…' : 'Select Folder'}
-      </button>
-    </div>
-    {#if configError}
-      <p class="config-error">{configError}</p>
-    {/if}
-    <details class="dir-help">
-      <summary>Expected folder layout</summary>
-      <pre>ecg_data/
+    {#if $viewOnly}
+      <p>This server is running in view-only mode. Ask the host to configure the data folder.</p>
+    {:else}
+      <p>Enter the path to a folder containing ECG datasets:</p>
+      <div class="dir-input-row">
+        <input type="text" placeholder="/path/to/ecg_data"
+          bind:value={newDataDir}
+          on:keydown={(e) => { if (e.key === 'Enter') changeDataDir(); }}>
+        <button on:click={changeDataDir} disabled={configLoading || !newDataDir.trim()}>
+          {configLoading ? 'Scanning…' : 'Select Folder'}
+        </button>
+      </div>
+      {#if configError}
+        <p class="config-error">{configError}</p>
+      {/if}
+      <details class="dir-help">
+        <summary>Expected folder layout</summary>
+        <pre>ecg_data/
 ├── mitdb/
 ├── ptbxl/
 ├── mimic-iv-ecg/
 └── …</pre>
-      <p>Or launch with: <code>python -m workbench.app -d /path/to/ecg_data</code></p>
-    </details>
+        <p>Or launch with: <code>python -m workbench.app -d /path/to/ecg_data</code></p>
+      </details>
+    {/if}
   </div>
 {:else if $workspaceMode === 'viewer'}
   <div class="controls">

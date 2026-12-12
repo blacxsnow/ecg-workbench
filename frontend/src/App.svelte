@@ -8,11 +8,36 @@
   import {
     panels, dataDir, showDiagnosis, workspaceMode, activeQueue, queueAvailable,
     record, leads, leadSources, allSources, enabledSources, reviewTarget,
+    viewOnly,
   } from './lib/stores.js';
 
   let workspaceReset = 0;
+  let capsReady = false;
 
   onMount(async () => {
+    let readOnly = false;
+    try {
+      const config = await api.config();
+      readOnly = !!config.view_only;
+      $viewOnly = readOnly;
+    } catch (e) {
+      $viewOnly = false;
+    }
+    capsReady = true;
+
+    if (readOnly) {
+      $queueAvailable = false;
+      workspaceMode.set('viewer');
+      try {
+        const url = new URL(window.location.href);
+        if (url.searchParams.get('mode') === 'validation') {
+          url.searchParams.set('mode', 'viewer');
+          window.history.replaceState({}, '', url);
+        }
+      } catch (e) {}
+      return;
+    }
+
     try {
       const data = await api.reviewQueues();
       const queues = data.queues || [];
@@ -68,21 +93,25 @@
   </div>
   <div class="title-row">
     <h1>ECG Workbench</h1>
-    <nav class="mode-tabs" aria-label="Workspace mode">
-      <button class="mode-tab" class:active={$workspaceMode === 'viewer'}
-        on:click={() => setMode('viewer')}>Viewer</button>
-      <button class="mode-tab" class:active={$workspaceMode === 'validation'}
-        disabled={$queueAvailable === false}
-        title={$queueAvailable === false ? 'No review queue configured' : 'Queue-driven validation workspace'}
-        on:click={() => setMode('validation')}>
-        Validation{$activeQueue.count ? ` (${$activeQueue.count.toLocaleString()})` : ''}
-      </button>
-    </nav>
+    {#if $viewOnly}
+      <span class="view-only-badge" title="This server disables Validation and all write actions">View-only</span>
+    {:else if capsReady}
+      <nav class="mode-tabs" aria-label="Workspace mode">
+        <button class="mode-tab" class:active={$workspaceMode === 'viewer'}
+          on:click={() => setMode('viewer')}>Viewer</button>
+        <button class="mode-tab" class:active={$workspaceMode === 'validation'}
+          disabled={$queueAvailable === false}
+          title={$queueAvailable === false ? 'No review queue configured' : 'Queue-driven validation workspace'}
+          on:click={() => setMode('validation')}>
+          Validation{$activeQueue.count ? ` (${$activeQueue.count.toLocaleString()})` : ''}
+        </button>
+      </nav>
+    {/if}
   </div>
   <Controls resetToken={workspaceReset} />
 </header>
 
-{#if $workspaceMode === 'validation'}
+{#if capsReady && !$viewOnly && $workspaceMode === 'validation'}
   <ReviewQueue />
 {/if}
 
@@ -117,6 +146,11 @@
   header h1 { font-size: 18px; margin: 0; color: #1a1a2e; }
   .title-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
   .mode-tabs { display: inline-flex; background: #eef1f4; border-radius: 6px; padding: 2px; gap: 2px; }
+  .view-only-badge {
+    font-size: 11px; font-weight: 600; color: #1565c0; background: #e3f2fd;
+    border: 1px solid #bbdefb; border-radius: 10px; padding: 3px 10px;
+    white-space: nowrap;
+  }
   .mode-tab { border: none; background: transparent; color: #555; font-size: 12px; padding: 5px 12px; border-radius: 4px; cursor: pointer; }
   .mode-tab.active { background: white; color: #1a1a2e; box-shadow: 0 1px 2px rgba(0,0,0,0.12); font-weight: 600; }
   .mode-tab:disabled { color: #aaa; cursor: not-allowed; }

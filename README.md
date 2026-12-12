@@ -21,6 +21,27 @@ The data directory is remembered — next time you can just run:
 python -m workbench.app
 ```
 
+### View-only LAN hosting
+
+To share the Viewer read-only on a local network:
+
+```bash
+python -m workbench.app -d /path/to/ecg/datasets --view-only --lan
+```
+
+- `--view-only` hides the Validation tab, forces Viewer mode and disables every
+  write endpoint (`/api/config`, `/api/flags` POST, queue switching, notes,
+  lead decisions and review status). The review APIs also return `403`.
+- `--lan` binds to `0.0.0.0` instead of `127.0.0.1`. You can use
+  `--host 0.0.0.0` instead.
+- The header shows a **View-only** badge and no Viewer/Validation switch.
+- Existing record flags remain visible, but cannot be changed.
+- If no data folder is configured, the page tells the viewer to ask the host;
+  it does not expose the folder picker.
+
+There is no authentication. Bind to a trusted LAN only, or put the app behind
+a reverse proxy / firewall. The default remains `127.0.0.1`.
+
 ## Usage
 
 1. Point at a directory containing ECG datasets using `--data-dir`, the
@@ -77,7 +98,9 @@ queue row is opened.
 
 The mode is persisted in `localStorage` (`ecg-workbench-mode`) and can be set
 directly with `?mode=viewer` or `?mode=validation`. If no queue is configured,
-the Validation tab is disabled.
+the Validation tab is disabled. When the server is started with `--view-only`,
+the switch is hidden, Viewer mode is forced, and Validation URLs fall back to
+Viewer.
 
 ## Review queues
 
