@@ -120,6 +120,17 @@
     resizeObserver.observe(chartEl);
   }
 
+  function chooseTickStep(span, maxLabels) {
+    const steps = [
+      0.01, 0.02, 0.05, 0.1, 0.2, 0.25, 0.5,
+      1, 2, 5, 10, 20, 30, 60, 120, 300, 600, 1800, 3600,
+    ];
+    for (const step of steps) {
+      if (span / step <= maxLabels) return step;
+    }
+    return steps[steps.length - 1];
+  }
+
   function attachWheelZoom() {
     if (!chartEl || wheelAttached) return;
     chartEl.addEventListener('wheel', onWheelZoom, { passive: false });
@@ -160,7 +171,13 @@
     }
 
     syncingTopAxis = true;
-    Promise.resolve(Plotly.relayout(chartEl, { 'xaxis2.range': target }))
+    const spanNow = Math.max(0.001, xa.range[1] - xa.range[0]);
+    const updates = { 'xaxis2.range': target };
+    const mainStep = chooseTickStep(spanNow, 40);
+    const topStep = chooseTickStep(spanNow, 8);
+    if (!xa.dtick || Math.abs(xa.dtick - mainStep) > 1e-12) updates['xaxis.dtick'] = mainStep;
+    if (!xb.dtick || Math.abs(xb.dtick - topStep) > 1e-12) updates['xaxis2.dtick'] = topStep;
+    Promise.resolve(Plotly.relayout(chartEl, updates))
       .finally(() => { syncingTopAxis = false; });
   }
 
@@ -347,6 +364,8 @@
           xaxis: {
             title: 'Time (s)', zeroline: false, showgrid: true, gridcolor: '#eee',
             range: xRange, autorange: false,
+            tick0: 0,
+            dtick: chooseTickStep(span, 40),
             nticks: span <= 10 ? 20 : 10,
           },
           xaxis2: isLongRecord
@@ -357,6 +376,8 @@
                 anchor: 'y',
                 fixedrange: true,
                 range: [startSec + xRange[0], startSec + xRange[1]],
+                tick0: startSec,
+                dtick: chooseTickStep(span, 8),
                 nticks: 8,
                 showgrid: false,
                 zeroline: false,

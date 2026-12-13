@@ -45,6 +45,7 @@
         <li>Each panel shows one 10-second segment. Use the ◀/▶ buttons or the slider in the panel header.</li>
         <li>The segment position is linked across all panels: moving the slider or stepping in one panel moves every panel.</li>
         <li>For records longer than one segment, the top axis shows absolute record time (seconds from the start of the record); the bottom axis remains time within the segment.</li>
+        <li>The bottom x-axis uses sub-second tick steps (0.25 s for a 10 s window) and finer steps when you zoom in.</li>
         <li>Segment lengths come from the dataset sampling rate; high-rate recordings can be switched to SVG rendering for smoother interaction.</li>
       </ul>
 
