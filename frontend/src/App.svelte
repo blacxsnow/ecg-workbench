@@ -83,19 +83,14 @@
 </script>
 
 <header>
-  <div class="header-top">
-    <div class="brand-line">
-      <h1>ECG Workbench</h1>
-      <div class="data-dir-line" title={$dataDir || 'No data folder selected'}>
-        📁 {$dataDir || 'No data folder selected'}
-      </div>
+  <div class="header-row header-title-row">
+    <h1>ECG Workbench</h1>
+    <div class="data-dir-line" title={$dataDir || 'No data folder selected'}>
+      📁 {$dataDir || 'No data folder selected'}
     </div>
-    <div class="header-right">
-      {#if $workspaceMode === 'viewer'}
-        <div class="nav-hint" title="Quick ◀/▶ record steps clear the current lead panels so rapid stepping stays responsive.">
-          ◀ / ▶ quick steps start with a fresh lead layout
-        </div>
-      {/if}
+  </div>
+  <div class="header-row header-mode-row">
+    <div class="mode-cluster">
       {#if $viewOnly}
         <span class="view-only-badge" title="This server disables Validation and all write actions">View-only</span>
       {:else if capsReady}
@@ -111,6 +106,11 @@
         </nav>
       {/if}
     </div>
+    {#if $workspaceMode === 'viewer'}
+      <div class="nav-hint" title="Quick ◀/▶ record steps clear the current lead panels so rapid stepping stays responsive.">
+        ◀ / ▶ quick steps start with a fresh lead layout
+      </div>
+    {/if}
   </div>
   <Controls resetToken={workspaceReset} />
 </header>
@@ -152,18 +152,16 @@
     box-shadow: 0 1px 3px rgba(0,0,0,0.1);
   }
   header h1 { font-size: 18px; margin: 0; color: #1a1a2e; white-space: nowrap; }
-  .header-top {
-    display: flex; justify-content: space-between; align-items: center;
-    gap: 12px; margin-bottom: 8px; flex-wrap: wrap;
+  .header-row {
+    display: flex; align-items: center; gap: 12px; min-width: 0;
   }
-  .brand-line {
-    display: flex; align-items: baseline; gap: 12px;
-    min-width: 0; flex: 1 1 auto;
+  .header-title-row {
+    margin-bottom: 6px; flex-wrap: wrap; align-items: baseline;
   }
-  .header-right {
-    display: flex; align-items: center; justify-content: flex-end;
-    gap: 10px; flex-wrap: wrap;
+  .header-mode-row {
+    justify-content: space-between; flex-wrap: wrap;
   }
+  .mode-cluster { display: flex; align-items: center; gap: 10px; }
   .mode-tabs { display: inline-flex; background: #eef1f4; border-radius: 6px; padding: 2px; gap: 2px; }
   .view-only-badge {
     font-size: 11px; font-weight: 600; color: #1565c0; background: #e3f2fd;

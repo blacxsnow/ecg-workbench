@@ -3,7 +3,7 @@
   import { api } from './api.js';
   import {
     db, record, reviewTarget, panels, leads, activeQueue, queueAvailable,
-    flags, showDiagnosis, overviewMode,
+    flags, showDiagnosis, overviewMode, linkedPanels,
   } from './stores.js';
 
   const LIMIT = 50;
@@ -561,6 +561,10 @@
         <label class="review-toggle" title="Static, downsampled charts without annotations while scanning many records">
           <input type="checkbox" bind:checked={$overviewMode}>
           Fast overview
+        </label>
+        <label class="review-toggle" title="Link time-axis zoom, pan mode and reset across all lead panels">
+          <input type="checkbox" bind:checked={$linkedPanels}>
+          Link panels
         </label>
         <label class="review-toggle" title="Show or hide the diagnosis card">
           <input type="checkbox" bind:checked={$showDiagnosis}>

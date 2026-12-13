@@ -2,10 +2,12 @@
   import { onDestroy } from 'svelte';
   import Plotly from 'plotly.js-dist-min';
   import { SYMBOL_MAP, ANNOTATION_LABELS } from './api.js';
-  import { enabledSources, overviewMode, rendererMode, annotationsEnabled } from './stores.js';
+  import { enabledSources, overviewMode, rendererMode, annotationsEnabled,
+    linkedPanels, sharedDragMode, sharedXRange, sharedResetNonce } from './stores.js';
 
   export let data = null;
   export let showAnnotations = true;
+  export let chartId = 0;
 
   let chartEl;
   let resizeObserver;
@@ -20,6 +22,8 @@
   let rangeKey = '';
   let savedXRange = null;
   let savedYRange = null;
+  let syncingLinked = false;
+  let lastResetNonce = 0;
 
   const SYMBOL_LABELS = {
     'N': 'Normal Beat', 'V': 'PVC', 'A': 'APC',
@@ -44,6 +48,20 @@
 
   $: if (chartEl && data) {
     renderChart(data, $overviewMode, $enabledSources, $annotationsEnabled, $rendererMode, showAnnotations);
+  }
+
+  $: if (chartEl && $linkedPanels && $sharedDragMode !== dragMode) {
+    dragMode = $sharedDragMode;
+    if (chartEl._fullLayout) Plotly.relayout(chartEl, { dragmode: dragMode });
+  }
+
+  $: if (chartEl && $linkedPanels && $sharedXRange.range && $sharedXRange.key === rangeKey && $sharedXRange.source !== chartId) {
+    applyLinkedRange($sharedXRange.range);
+  }
+
+  $: if (chartEl && $linkedPanels && $sharedResetNonce !== lastResetNonce) {
+    lastResetNonce = $sharedResetNonce;
+    resetLocal(true);
   }
 
   onDestroy(() => {
@@ -151,34 +169,48 @@
   }
 
   function onRelayout(event) {
-    if (!topAxisActive || syncingTopAxis || !chartEl || !chartEl._fullLayout) return;
+    if (syncingTopAxis || !chartEl || !chartEl._fullLayout) return;
     const xa = chartEl._fullLayout.xaxis;
     const xb = chartEl._fullLayout.xaxis2;
-    if (!xa || !xb || !xa.range) return;
+    if (!xa || !xa.range) return;
 
     const keys = Object.keys(event || {});
     const xChanged = keys.some(k => k.startsWith('xaxis.range') || k === 'xaxis.autorange');
     if (!xChanged) return;
 
-    const target = [topAxisOffset + xa.range[0], topAxisOffset + xa.range[1]];
     savedXRange = xa.range.slice();
     const ya = chartEl._fullLayout.yaxis;
     if (ya && ya.range) savedYRange = ya.range.slice();
 
-    const current = xb.range;
-    if (current && Math.abs(current[0] - target[0]) < 1e-9 && Math.abs(current[1] - target[1]) < 1e-9) {
-      return;
+    if (topAxisActive && xb) {
+      const target = [topAxisOffset + xa.range[0], topAxisOffset + xa.range[1]];
+      const current = xb.range;
+      const spanNow = Math.max(0.001, xa.range[1] - xa.range[0]);
+      const mainStep = chooseTickStep(spanNow, 40);
+      const topStep = chooseTickStep(spanNow, 8);
+      const updates = {};
+
+      if (!current || Math.abs(current[0] - target[0]) >= 1e-9 || Math.abs(current[1] - target[1]) >= 1e-9) {
+        updates['xaxis2.range'] = target;
+      }
+      if (!xa.dtick || Math.abs(xa.dtick - mainStep) > 1e-12) updates['xaxis.dtick'] = mainStep;
+      if (!xb.dtick || Math.abs(xb.dtick - topStep) > 1e-12) updates['xaxis2.dtick'] = topStep;
+
+      if (Object.keys(updates).length) {
+        syncingTopAxis = true;
+        Promise.resolve(Plotly.relayout(chartEl, updates))
+          .finally(() => { syncingTopAxis = false; });
+      }
     }
 
-    syncingTopAxis = true;
-    const spanNow = Math.max(0.001, xa.range[1] - xa.range[0]);
-    const updates = { 'xaxis2.range': target };
-    const mainStep = chooseTickStep(spanNow, 40);
-    const topStep = chooseTickStep(spanNow, 8);
-    if (!xa.dtick || Math.abs(xa.dtick - mainStep) > 1e-12) updates['xaxis.dtick'] = mainStep;
-    if (!xb.dtick || Math.abs(xb.dtick - topStep) > 1e-12) updates['xaxis2.dtick'] = topStep;
-    Promise.resolve(Plotly.relayout(chartEl, updates))
-      .finally(() => { syncingTopAxis = false; });
+    if ($linkedPanels && !syncingLinked) {
+      $sharedXRange = {
+        range: xa.range.slice(),
+        source: chartId,
+        key: rangeKey,
+        nonce: ($sharedXRange.nonce || 0) + 1,
+      };
+    }
   }
 
   function onWheelZoom(event) {
@@ -210,11 +242,30 @@
   function setDragMode(mode) {
     dragMode = mode;
     if (chartEl && chartEl._fullLayout) Plotly.relayout(chartEl, { dragmode: mode });
+    if ($linkedPanels) $sharedDragMode = mode;
+  }
+
+  function applyLinkedRange(range) {
+    if (syncingLinked || !chartEl || !chartEl._fullLayout || !range) return;
+    syncingLinked = true;
+    Promise.resolve(Plotly.relayout(chartEl, { 'xaxis.range': [range[0], range[1]] }))
+      .finally(() => { syncingLinked = false; });
+  }
+
+  function resetLocal(includeY) {
+    if (!chartEl || !chartEl._fullLayout) return;
+    const update = { 'xaxis.autorange': true };
+    if (includeY) update['yaxis.autorange'] = true;
+    syncingLinked = true;
+    Promise.resolve(Plotly.relayout(chartEl, update))
+      .finally(() => { syncingLinked = false; });
   }
 
   function resetAxes() {
-    if (chartEl && chartEl._fullLayout) {
-      Plotly.relayout(chartEl, { 'xaxis.autorange': true, 'yaxis.autorange': true });
+    resetLocal(true);
+    if ($linkedPanels) {
+      lastResetNonce = $sharedResetNonce + 1;
+      $sharedResetNonce = lastResetNonce;
     }
   }
 
@@ -416,6 +467,10 @@
     attachWheelZoom();
     attachRelayoutListener();
     attachResizeObserver();
+
+    if ($linkedPanels && $sharedXRange.range && $sharedXRange.key === rangeKey && $sharedXRange.source !== chartId) {
+      applyLinkedRange($sharedXRange.range);
+    }
   }
 
   export function renderIt(d) {

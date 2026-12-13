@@ -141,7 +141,7 @@
   </div>
   <div class="panel-chart">
     {#if segmentData}
-      <EcgChart data={segmentData} showAnnotations={panelAnnotations} />
+      <EcgChart data={segmentData} showAnnotations={panelAnnotations} chartId={panelId} />
     {/if}
     {#if loading}
       <div class="loading overlay">Loading…</div>

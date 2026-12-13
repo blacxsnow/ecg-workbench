@@ -5,7 +5,7 @@
     db, record, leads,
     leadSources, allSources, panels, enabledSources,
     keepPanels, autoPopulate, autoLeads, dataDir, showDiagnosis, overviewMode, flags,
-    rendererMode, segmentIndex,
+    rendererMode, segmentIndex, linkedPanels,
     workspaceMode, viewOnly,
     reviewTarget
   } from './stores.js';
@@ -620,6 +620,14 @@
       </label>
     </div>
 
+    <div class="ctrl-group link-ctrl">
+      <span class="ctrl-label">Panel sync</span>
+      <label class="toggle" title="Link time-axis zoom, pan mode and reset across all lead panels">
+        <input type="checkbox" bind:checked={$linkedPanels}>
+        Link zoom/pan
+      </label>
+    </div>
+
     <div class="ctrl-group compare-ctrl nav-ctrl">
       <span class="ctrl-label">Record navigation</span>
       <label class="toggle" title="Keep existing lead panels when a record is selected from the list. Quick ◀/▶ steps always start with a fresh lead layout.">
@@ -697,7 +705,7 @@
   .lead-ctrl { flex: 0 0 170px; }
   .auto-ctrl { flex: 0 0 150px; }
   .renderer-ctrl { flex: 0 0 150px; }
-  .perf-ctrl, .nav-ctrl, .diag-ctrl { flex: 0 0 auto; }
+  .perf-ctrl, .nav-ctrl, .diag-ctrl, .link-ctrl { flex: 0 0 auto; }
   .ctrl-group { display: flex; flex-direction: column; gap: 3px; position: relative; min-width: 0; }
   .ctrl-group label, .ctrl-group .ctrl-label { font-size: 11px; font-weight: 600; color: #666; text-transform: uppercase; letter-spacing: 0.5px; }
   .ctrl-group select, .ctrl-group input:not([type="checkbox"]) {

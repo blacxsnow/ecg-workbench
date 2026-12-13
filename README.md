@@ -81,6 +81,7 @@ a reverse proxy / firewall. The default remains `127.0.0.1`.
 ### Chart controls
 
 - **Renderer** selects `Plotly SVG` (default; no WebGL contexts) or `Plotly WebGL` (faster for dense traces, but can show rendering tiles). The choice is remembered.
+- **Link zoom/pan** synchronizes the time axis, Zoom/Pan mode and Reset across all panels; amplitude axes stay per lead.
 - **Ctrl + mouse wheel** zooms around the cursor. A normal wheel scrolls the page.
 - The panel toolbar provides **Zoom**, **Pan** and **Reset**; double-clicking the plot also resets the axes.
 - Segment controls are linked across panels: stepping or sliding in one panel moves all panels.

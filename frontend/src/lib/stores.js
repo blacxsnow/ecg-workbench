@@ -26,6 +26,13 @@ rendererMode.subscribe((value) => {
 // Shared segment position so every lead panel shows the same 10 s window.
 export const segmentIndex = writable(0);
 
+// Linked navigation: when enabled, time-axis zoom/pan, toolbar mode and reset
+// are shared across all lead panels.
+export const linkedPanels = writable(true);
+export const sharedDragMode = writable('zoom');
+export const sharedXRange = writable({ range: null, source: null, nonce: 0 });
+export const sharedResetNonce = writable(0);
+
 // Master annotation switch; per-panel switches are stored on panel objects.
 export const annotationsEnabled = writable(true);
 

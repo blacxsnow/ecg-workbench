@@ -75,9 +75,10 @@
 
       <h3>Zoom, pan and scrolling</h3>
       <ul>
+        <li><strong>Link zoom/pan</strong> (Viewer Panel sync or Validation filter) synchronizes the time axis, Zoom/Pan mode and Reset across all panels. Amplitude axes stay independent per lead.</li>
         <li><strong>Ctrl + mouse wheel</strong> zooms around the cursor. A normal wheel scrolls the page; it does not zoom the chart.</li>
         <li>Use the <strong>Zoom</strong> tool and drag a box to zoom, or switch to <strong>Pan</strong> and drag to move.</li>
-        <li><strong>Reset</strong> restores the automatic axes. Double-clicking the plot also resets it.</li>
+        <li><strong>Reset</strong> restores the automatic axes on all linked panels. Double-clicking the plot also resets it.</li>
         <li>Pan/zoom tools are hidden in Fast overview because that view is static.</li>
       </ul>
 
