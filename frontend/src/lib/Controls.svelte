@@ -5,6 +5,7 @@
     db, record, leads,
     leadSources, allSources, panels, enabledSources,
     keepPanels, autoPopulate, autoLeads, dataDir, showDiagnosis, overviewMode, flags,
+    rendererMode,
     workspaceMode, viewOnly,
     reviewTarget
   } from './stores.js';
@@ -247,6 +248,7 @@
     $panels = [{
       id: panelIdCounter,
       lead,
+      annotations: true,
       startSegment: Number(target.segment) || 0,
     }];
   }
@@ -305,7 +307,7 @@
     for (const lead of selected) {
       if (existing.has(lead)) continue;
       panelIdCounter++;
-      next.push({ id: panelIdCounter, lead });
+      next.push({ id: panelIdCounter, lead, annotations: true });
       existing.add(lead);
     }
     $panels = next;
@@ -462,7 +464,7 @@
   function addPanel() {
     if (!newLead) return;
     panelIdCounter++;
-    $panels = [...$panels, { id: panelIdCounter, lead: newLead }];
+    $panels = [...$panels, { id: panelIdCounter, lead: newLead, annotations: true }];
     newLead = '';
   }
 </script>
@@ -601,6 +603,15 @@
         <input type="checkbox" bind:checked={$overviewMode}>
         Fast overview
       </label>
+    </div>
+
+    <div class="ctrl-group">
+      <span class="ctrl-label">Renderer</span>
+      <select bind:value={$rendererMode}
+        title="SVG avoids WebGL canvases and white rendering tiles; WebGL is faster for dense traces.">
+        <option value="webgl">Plotly WebGL</option>
+        <option value="svg">Plotly SVG</option>
+      </select>
     </div>
 
     <div class="ctrl-group compare-ctrl nav-ctrl">

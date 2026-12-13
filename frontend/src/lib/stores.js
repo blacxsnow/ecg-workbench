@@ -9,6 +9,12 @@ export const showDiagnosis = writable(false);
 // SVG renderer (no WebGL context) for quick scanning across many panels.
 export const overviewMode = writable(false);
 
+// Chart renderer: 'webgl' keeps Plotly scattergl; 'svg' avoids WebGL entirely.
+export const rendererMode = writable('webgl');
+
+// Master annotation switch; per-panel switches are stored on panel objects.
+export const annotationsEnabled = writable(true);
+
 // Record-level QC flags, keyed by "<db>::<record>".
 export const flags = writable({});
 

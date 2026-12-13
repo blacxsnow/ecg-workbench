@@ -4,6 +4,8 @@
   import LeadPanel from './lib/LeadPanel.svelte';
   import DiagnosisPanel from './lib/DiagnosisPanel.svelte';
   import ReviewQueue from './lib/ReviewQueue.svelte';
+  import AnnotationBar from './lib/AnnotationBar.svelte';
+  import HelpDrawer from './lib/HelpDrawer.svelte';
   import { api } from './lib/api.js';
   import {
     panels, dataDir, showDiagnosis, workspaceMode, activeQueue, queueAvailable,
@@ -115,6 +117,8 @@
   <ReviewQueue />
 {/if}
 
+<AnnotationBar />
+
 <main>
   {#if $showDiagnosis}
     <div class="diagnosis-card">
@@ -137,6 +141,8 @@
   {/if}
 
 </main>
+
+<HelpDrawer />
 
 <style>
   header {

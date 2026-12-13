@@ -64,7 +64,7 @@ a reverse proxy / firewall. The default remains `127.0.0.1`.
    fresh lead layout (the current panels are dropped) so rapid stepping stays
    responsive; this is noted by the small hint in the top-right of the header.
 5. Select a record and lead to view the signal.
-6. Toggle annotation sources on/off.
+6. Toggle annotations with the global **Annotations** bar above the panels; use the per-panel **Annotations** checkbox for local control. Per-lead annotation files are applied automatically to the matching lead and are no longer repeated in every panel header.
 7. The **Show diagnosis** toggle is in the Viewer controls row (and in the
    Validation queue filters) and is off by default; enabling it opens a
    fixed-size diagnosis card at the top right. If no record is selected, or the
@@ -77,6 +77,14 @@ a reverse proxy / firewall. The default remains `127.0.0.1`.
 11. Enable **Fast overview** in the Viewer Performance control (or the Validation queue filters) for a static, downsampled, annotation-free rendering with zoom and hover disabled. It uses SVG instead of WebGL, so it avoids GPU/WebGL context pressure while scanning many leads; turn it off to restore the interactive charts.
 12. The Record label shows your position in the current list (`5 / 12,345`). In Validation, click **Flag** in the queue note row to mark the current queue record **FLAGGED** for exclusion review; flagged records show a ⚑ in the Viewer record browser. Flags are stored in `~/.config/ecg-workbench/flags.json` (override with `--flags-file`) and can be downloaded as JSON or CSV from the same queue row.
 13. Pass a signal-audit CSV with `--review-queue` to open the **Review queue** panel. It filters by dataset, flag, lead decision and priority, jumps directly to a record and its flagged lead, and records a binary `INCLUDE` / `EXCLUDE` decision per lead.
+
+### Chart controls
+
+- **Renderer** selects `Plotly WebGL` (fast default) or `Plotly SVG` (no WebGL contexts; use it if white rendering tiles appear).
+- **Ctrl + mouse wheel** zooms around the cursor. A normal wheel scrolls the page.
+- The panel toolbar provides **Zoom**, **Pan** and **Reset**; double-clicking the plot also resets the axes.
+- The lower-edge grip on each panel resizes its height; double-click the grip to reset.
+- The **📖 Docs** button in the bottom-right corner opens the in-app usage guide.
 
 ## Viewer and Validation modes
 

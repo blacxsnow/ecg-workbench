@@ -104,8 +104,14 @@ class DatasetAdapter(ABC):
         time_axis = np.arange(len(lead_sig)) / fs
 
         anns = self.load_annotations(record)
+        lead_names = {str(name).lower() for name in fields['sig_name']}
+        current_lead = str(fields['sig_name'][lead_idx]).lower()
         seg_anns = {}
         for source, ann in anns.items():
+            # Per-lead annotation files (e.g. LUDB .v1...v6) belong to one
+            # lead only; global sources such as atr/man stay on every lead.
+            if source.lower() in lead_names and source.lower() != current_lead:
+                continue
             has_chan = ann.chan is not None and len(np.unique(ann.chan)) > 1
             filtered = self._filter_annotations(ann, seg_start, seg_end, lead_idx if has_chan else None)
             if filtered is not None and len(filtered.sample) > 0:

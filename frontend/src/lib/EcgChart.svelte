@@ -2,14 +2,17 @@
   import { onDestroy } from 'svelte';
   import Plotly from 'plotly.js-dist-min';
   import { SYMBOL_MAP, ANNOTATION_LABELS } from './api.js';
-  import { enabledSources, overviewMode } from './stores.js';
+  import { enabledSources, overviewMode, rendererMode, annotationsEnabled } from './stores.js';
 
   export let data = null;
+  export let showAnnotations = true;
 
   let chartEl;
   let resizeObserver;
   let resizeFrame;
   let renderedMode = '';
+  let dragMode = 'zoom';
+  let wheelAttached = false;
 
   const SYMBOL_LABELS = {
     'N': 'Normal Beat', 'V': 'PVC', 'A': 'APC',
@@ -32,14 +35,14 @@
   let colorMap = {};
   let colorIdx = 0;
 
-  // Detail mode asks Plotly for GL traces only while a panel is interactive.
-  // Overview mode uses SVG traces with a min/max envelope so no WebGL context
-  // is created at all, which keeps iGPU GTT memory flat while scanning.
-  $: if (chartEl && data) renderChart(data, $overviewMode, $enabledSources);
+  $: if (chartEl && data) {
+    renderChart(data, $overviewMode, $enabledSources, $annotationsEnabled, $rendererMode, showAnnotations);
+  }
 
   onDestroy(() => {
     if (resizeFrame) cancelAnimationFrame(resizeFrame);
     if (resizeObserver) resizeObserver.disconnect();
+    if (chartEl) chartEl.removeEventListener('wheel', onWheelZoom);
     if (chartEl && chartEl._fullLayout) Plotly.purge(chartEl);
   });
 
@@ -109,15 +112,60 @@
     resizeObserver.observe(chartEl);
   }
 
-  function renderChart(d, overview, sources) {
+  function attachWheelZoom() {
+    if (!chartEl || wheelAttached) return;
+    chartEl.addEventListener('wheel', onWheelZoom, { passive: false });
+    wheelAttached = true;
+  }
+
+  function onWheelZoom(event) {
+    if (!event.ctrlKey || !chartEl || !chartEl._fullLayout || $overviewMode) return;
+    event.preventDefault();
+
+    const full = chartEl._fullLayout;
+    const xa = full.xaxis;
+    const ya = full.yaxis;
+    if (!xa || !ya || !xa.range || !ya.range) return;
+
+    const rect = chartEl.getBoundingClientRect();
+    const xfrac = Math.min(1, Math.max(0, (event.clientX - rect.left - xa._offset) / xa._length));
+    const yfrac = Math.min(1, Math.max(0, (event.clientY - rect.top - ya._offset) / ya._length));
+    if (!Number.isFinite(xfrac) || !Number.isFinite(yfrac)) return;
+
+    const factor = event.deltaY > 0 ? 1.2 : 1 / 1.2;
+    const [x0, x1] = xa.range;
+    const [y0, y1] = ya.range;
+    const x = x0 + (x1 - x0) * xfrac;
+    const y = y1 - (y1 - y0) * yfrac;
+
+    Plotly.relayout(chartEl, {
+      'xaxis.range': [x - (x - x0) * factor, x + (x1 - x) * factor],
+      'yaxis.range': [y - (y - y0) * factor, y + (y1 - y) * factor],
+    });
+  }
+
+  function setDragMode(mode) {
+    dragMode = mode;
+    if (chartEl && chartEl._fullLayout) Plotly.relayout(chartEl, { dragmode: mode });
+  }
+
+  function resetAxes() {
+    if (chartEl && chartEl._fullLayout) {
+      Plotly.relayout(chartEl, { 'xaxis.autorange': true, 'yaxis.autorange': true });
+    }
+  }
+
+  function renderChart(d, overview, sources, annotationsOn, renderer, panelAnnotations) {
     if (!chartEl) return;
-    const mode = overview ? 'overview' : 'detail';
+    const useSvg = overview || renderer === 'svg';
+    const mode = `${overview ? 'overview' : 'detail'}:${useSvg ? 'svg' : 'gl'}`;
     if (renderedMode && renderedMode !== mode) Plotly.purge(chartEl);
     renderedMode = mode;
 
     colorMap = {};
     colorIdx = 0;
     const units = d.units || 'amplitude';
+    const traceType = useSvg ? 'scatter' : 'scattergl';
     const traces = [];
 
     if (overview) {
@@ -137,47 +185,50 @@
       traces.push({
         x: d.time,
         y: d.signal,
-        type: 'scattergl',
+        type: traceType,
         mode: 'lines',
-        line: { color: '#1f77b4', width: 0.8 },
+        line: { color: '#1f77b4', width: useSvg ? 1 : 0.8 },
         name: 'ECG',
+        connectgaps: false,
         hovertemplate: `Time: %{x:.3f}s<br>${units}: %{y:.3f}<extra></extra>`,
       });
 
-      for (const [source, ann] of Object.entries(d.annotations || {})) {
-        if (sources[source] === false) continue;
+      if (annotationsOn && panelAnnotations) {
+        for (const [source, ann] of Object.entries(d.annotations || {})) {
+          if (sources[source] === false) continue;
 
-        const groups = {};
-        for (let i = 0; i < ann.sample.length; i++) {
-          const sym = ann.symbol[i] || '?';
-          if (!groups[sym]) groups[sym] = { sample: [], time: [], symbol: [], chan: [] };
-          groups[sym].sample.push(ann.sample[i]);
-          groups[sym].time.push(ann.time[i]);
-          groups[sym].symbol.push(sym);
-          groups[sym].chan.push(ann.chan ? ann.chan[i] : 0);
-        }
+          const groups = {};
+          for (let i = 0; i < ann.sample.length; i++) {
+            const sym = ann.symbol[i] || '?';
+            if (!groups[sym]) groups[sym] = { sample: [], time: [], symbol: [], chan: [] };
+            groups[sym].sample.push(ann.sample[i]);
+            groups[sym].time.push(ann.time[i]);
+            groups[sym].symbol.push(sym);
+            groups[sym].chan.push(ann.chan ? ann.chan[i] : 0);
+          }
 
-        for (const [sym, g] of Object.entries(groups)) {
-          const y = g.sample.map(s => {
-            const idx = s - d.segment_start;
-            return idx >= 0 && idx < d.signal.length ? d.signal[idx] : null;
-          });
-          const label = source.startsWith('queue_')
-            ? (ANNOTATION_LABELS[source] || source)
-            : (SYMBOL_LABELS[sym] || sym);
-          traces.push({
-            x: g.time,
-            y,
-            type: 'scattergl',
-            mode: 'markers',
-            marker: {
-              color: colorFor(sym), symbol: getSymbol(sym), size: 8,
-              line: { width: 1, color: 'white' },
-            },
-            name: label,
-            customdata: g.symbol.map(s => [s, source]),
-            hovertemplate: `t=%{x:.3f}s<br>${units}=%{y:.3f}<br>%{customdata[0]}<extra>%{customdata[1]}</extra>`,
-          });
+          for (const [sym, g] of Object.entries(groups)) {
+            const y = g.sample.map(s => {
+              const idx = s - d.segment_start;
+              return idx >= 0 && idx < d.signal.length ? d.signal[idx] : null;
+            });
+            const label = source.startsWith('queue_')
+              ? (ANNOTATION_LABELS[source] || source)
+              : (SYMBOL_LABELS[sym] || sym);
+            traces.push({
+              x: g.time,
+              y,
+              type: traceType,
+              mode: 'markers',
+              marker: {
+                color: colorFor(sym), symbol: getSymbol(sym), size: 8,
+                line: { width: 1, color: 'white' },
+              },
+              name: label,
+              customdata: g.symbol.map(s => [s, source]),
+              hovertemplate: `t=%{x:.3f}s<br>${units}=%{y:.3f}<br>%{customdata[0]}<extra>%{customdata[1]}</extra>`,
+            });
+          }
         }
       }
     }
@@ -200,7 +251,7 @@
           paper_bgcolor: 'white',
         }
       : {
-          dragmode: 'zoom',
+          dragmode: dragMode,
           hovermode: 'closest',
           margin: { t: 5, r: 10, b: 30, l: 50 },
           xaxis: { title: 'Time (s)', zeroline: false, showgrid: true, gridcolor: '#eee' },
@@ -213,24 +264,48 @@
 
     const config = overview
       ? { responsive: false, scrollZoom: false, displayModeBar: false, staticPlot: true }
-      : { responsive: false, scrollZoom: true, modeBarButtonsToRemove: ['sendDataToCloud'], displayModeBar: false };
+      : {
+          responsive: false,
+          scrollZoom: false,
+          doubleClick: 'reset',
+          modeBarButtonsToRemove: ['sendDataToCloud'],
+          displayModeBar: false,
+        };
 
-    if (renderedMode && !chartEl._fullLayout) {
+    if (!chartEl._fullLayout) {
       Plotly.newPlot(chartEl, traces, layout, config);
     } else {
       Plotly.react(chartEl, traces, layout, config);
     }
+    attachWheelZoom();
     attachResizeObserver();
   }
 
   export function renderIt(d) {
-    renderChart(d, $overviewMode, $enabledSources);
+    renderChart(d, $overviewMode, $enabledSources, $annotationsEnabled, $rendererMode, showAnnotations);
   }
 </script>
 
-<div bind:this={chartEl} class="ecg-chart"></div>
+<div class="chart-wrap">
+  <div bind:this={chartEl} class="ecg-chart"></div>
+  {#if !$overviewMode}
+    <div class="chart-toolbar">
+      <button class:active={dragMode === 'zoom'} on:click={() => setDragMode('zoom')}
+        title="Box zoom: drag on the plot">Zoom</button>
+      <button class:active={dragMode === 'pan'} on:click={() => setDragMode('pan')}
+        title="Pan: click-drag on the plot">Pan</button>
+      <button on:click={resetAxes} title="Reset axes">Reset</button>
+    </div>
+  {/if}
+</div>
 
 <style>
+  .chart-wrap {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    display: flex;
+  }
   .ecg-chart {
     flex: 1;
     min-height: 200px;
@@ -238,4 +313,24 @@
     border-radius: 4px;
     overflow: hidden;
   }
+  .chart-toolbar {
+    position: absolute;
+    top: 6px;
+    right: 8px;
+    display: flex;
+    gap: 2px;
+    opacity: 0.82;
+  }
+  .chart-toolbar:hover { opacity: 1; }
+  .chart-toolbar button {
+    padding: 2px 7px;
+    border: 1px solid #ccc;
+    border-radius: 3px;
+    background: white;
+    color: #555;
+    font-size: 10px;
+    cursor: pointer;
+  }
+  .chart-toolbar button:hover { background: #eef6ff; border-color: #1f77b4; }
+  .chart-toolbar button.active { background: #eef6ff; border-color: #1f77b4; color: #1f77b4; font-weight: 600; }
 </style>

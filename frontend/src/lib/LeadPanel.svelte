@@ -1,6 +1,7 @@
 <script>
-  import { api, COLORS, ANNOTATION_LABELS } from './api.js';
-  import { db, record, panels, allSources, enabledSources } from './stores.js';
+  import { onDestroy } from 'svelte';
+  import { api } from './api.js';
+  import { db, record, panels } from './stores.js';
   import EcgChart from './EcgChart.svelte';
 
   export let panelId;
@@ -14,6 +15,12 @@
   let error = '';
   let loadedKey = '';
   let requestSeq = 0;
+  let panelHeight = 300;
+  let resizing = false;
+  let resizeStartY = 0;
+  let resizeStartH = 0;
+
+  $: panelAnnotations = ($panels.find(p => p.id === panelId)?.annotations) !== false;
 
   // Reload whenever the database, record, or panel lead changes.
   $: {
@@ -59,9 +66,39 @@
     $panels = $panels.filter(p => p.id !== panelId);
   }
 
-  function toggleSource(source) {
-    $enabledSources = { ...$enabledSources, [source]: !($enabledSources[source] ?? true) };
+  function togglePanelAnnotations(event) {
+    const checked = event.currentTarget.checked;
+    $panels = $panels.map(p => p.id === panelId ? { ...p, annotations: checked } : p);
   }
+
+  function startResize(event) {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    resizing = true;
+    resizeStartY = event.clientY;
+    resizeStartH = panelHeight;
+    window.addEventListener('pointermove', resizeMove);
+    window.addEventListener('pointerup', resizeEnd, { once: true });
+    window.addEventListener('pointercancel', resizeEnd, { once: true });
+  }
+
+  function resizeMove(event) {
+    if (!resizing) return;
+    panelHeight = Math.max(220, Math.min(900, resizeStartH + event.clientY - resizeStartY));
+  }
+
+  function resizeEnd() {
+    resizing = false;
+    window.removeEventListener('pointermove', resizeMove);
+    window.removeEventListener('pointerup', resizeEnd);
+    window.removeEventListener('pointercancel', resizeEnd);
+  }
+
+  function resetPanelHeight() {
+    panelHeight = 300;
+  }
+
+  onDestroy(resizeEnd);
 
   function prevSeg() {
     if (segIndex > 0) { segIndex--; loadSegment(); }
@@ -72,7 +109,7 @@
   }
 </script>
 
-<div class="panel">
+<div class="panel" style="height:{panelHeight}px">
   <div class="panel-header">
     <div class="panel-controls">
       <span class="panel-label">{$db || '—'} : {$record || '—'} : {leadName}</span>
@@ -84,20 +121,15 @@
           min="0" max={Math.max(0, totalSegs - 1)}>
       </div>
     </div>
-    <div class="panel-anns">
-      {#each $allSources as source}
-        <label class="ann-tag" class:active={$enabledSources[source] !== false}>
-          <input type="checkbox" checked={$enabledSources[source] !== false} on:change={() => toggleSource(source)}>
-          <span class="ann-dot" style="background:{COLORS[source] || '#17becf'}"></span>
-          {ANNOTATION_LABELS[source] || source}
-        </label>
-      {/each}
-    </div>
+    <label class="panel-ann-toggle" title="Toggle annotations for this panel">
+      <input type="checkbox" checked={panelAnnotations} on:change={togglePanelAnnotations}>
+      Annotations
+    </label>
     <button class="close-btn" on:click={close} title="Remove panel">×</button>
   </div>
   <div class="panel-chart">
     {#if segmentData}
-      <EcgChart data={segmentData} />
+      <EcgChart data={segmentData} showAnnotations={panelAnnotations} />
     {/if}
     {#if loading}
       <div class="loading overlay">Loading…</div>
@@ -106,6 +138,11 @@
     {:else if !segmentData}
       <div class="loading">Select a lead to view ECG</div>
     {/if}
+  </div>
+  <div class="resize-handle" class:active={resizing}
+    on:pointerdown={startResize} on:dblclick={resetPanelHeight}
+    title="Drag to resize panel; double-click to reset" role="separator" aria-orientation="horizontal">
+    <span class="resize-grip"></span>
   </div>
 </div>
 
@@ -117,8 +154,7 @@
     box-shadow: 0 1px 3px rgba(0,0,0,0.08);
     margin-bottom: 8px;
     overflow: hidden;
-    resize: vertical;
-    min-height: 280px;
+    min-height: 220px;
     display: flex;
     flex-direction: column;
   }
@@ -173,29 +209,17 @@
     line-height: 1;
   }
   .close-btn:hover { color: #c62828; }
-  .panel-anns {
-    display: flex;
+  .panel-ann-toggle {
+    display: inline-flex;
     align-items: center;
     gap: 4px;
-    flex-shrink: 0;
-  }
-  .ann-tag {
-    display: flex;
-    align-items: center;
-    gap: 2px;
-    font-size: 10px;
-    padding: 1px 5px;
-    border-radius: 3px;
-    border: 1px solid #ddd;
-    cursor: pointer;
+    font-size: 11px;
+    color: #555;
     white-space: nowrap;
     user-select: none;
-    background: white;
-    transition: background 0.15s;
+    cursor: pointer;
   }
-  .ann-tag input { display: none; }
-  .ann-tag.active { background: #f0f7ff; border-color: #1f77b4; }
-  .ann-dot { width: 6px; height: 6px; border-radius: 50%; display: inline-block; }
+  .panel-ann-toggle input { margin: 0; accent-color: #1f77b4; }
   .panel-chart {
     flex: 1;
     min-height: 0;
@@ -227,4 +251,24 @@
     padding: 10px;
     word-break: break-all;
   }
+  .resize-handle {
+    flex-shrink: 0;
+    height: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: ns-resize;
+    background: #f8f9fa;
+    border-top: 1px solid #eee;
+    touch-action: none;
+    user-select: none;
+  }
+  .resize-handle:hover, .resize-handle.active { background: #eef6ff; }
+  .resize-grip {
+    width: 38px;
+    height: 3px;
+    border-radius: 2px;
+    background: #c8c8c8;
+  }
+  .resize-handle:hover .resize-grip, .resize-handle.active .resize-grip { background: #1f77b4; }
 </style>
