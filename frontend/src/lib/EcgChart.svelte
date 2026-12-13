@@ -138,17 +138,6 @@
     resizeObserver.observe(chartEl);
   }
 
-  function chooseTickStep(span, maxLabels) {
-    const steps = [
-      0.01, 0.02, 0.05, 0.1, 0.2, 0.25, 0.5,
-      1, 2, 5, 10, 20, 30, 60, 120, 300, 600, 1800, 3600,
-    ];
-    for (const step of steps) {
-      if (span / step <= maxLabels) return step;
-    }
-    return steps[steps.length - 1];
-  }
-
   function attachWheelZoom() {
     if (!chartEl || wheelAttached) return;
     chartEl.addEventListener('wheel', onWheelZoom, { passive: false });
@@ -185,16 +174,12 @@
     if (topAxisActive && xb) {
       const target = [topAxisOffset + xa.range[0], topAxisOffset + xa.range[1]];
       const current = xb.range;
-      const spanNow = Math.max(0.001, xa.range[1] - xa.range[0]);
-      const mainStep = chooseTickStep(spanNow, 40);
-      const topStep = chooseTickStep(spanNow, 8);
       const updates = {};
 
       if (!current || Math.abs(current[0] - target[0]) >= 1e-9 || Math.abs(current[1] - target[1]) >= 1e-9) {
         updates['xaxis2.range'] = target;
       }
-      if (!xa.dtick || Math.abs(xa.dtick - mainStep) > 1e-12) updates['xaxis.dtick'] = mainStep;
-      if (!xb.dtick || Math.abs(xb.dtick - topStep) > 1e-12) updates['xaxis2.dtick'] = topStep;
+      if (!xb.dtick || Math.abs(xb.dtick - 1) > 1e-12) updates['xaxis2.dtick'] = 1;
 
       if (Object.keys(updates).length) {
         syncingTopAxis = true;
@@ -307,6 +292,15 @@
     const xRange = savedXRange || [0, span];
     const yRange = savedYRange;
 
+    const quarterValues = [];
+    const quarterLabels = [];
+    const quarterCount = Math.floor(span / 0.25 + 1e-9);
+    for (let i = 0; i <= quarterCount; i++) {
+      const value = i * 0.25;
+      quarterValues.push(value);
+      quarterLabels.push(Number.isInteger(value) ? String(value) : '');
+    }
+
     if (overview) {
       const width = chartEl.clientWidth || 900;
       const target = Math.max(400, Math.min(2000, Math.round(width * 1.5)));
@@ -411,24 +405,25 @@
           dragmode: dragMode,
           hovermode: 'closest',
           uirevision: `seg:${startSample}`,
-          margin: { t: isLongRecord ? 38 : 5, r: 10, b: 30, l: 50 },
+          margin: { t: isLongRecord ? 16 : 4, r: 10, b: 30, l: 50 },
           xaxis: {
-            title: 'Time (s)', zeroline: false, showgrid: true, gridcolor: '#eee',
+            title: 'Time (s)', zeroline: false, showgrid: true, gridcolor: '#f1f1f1',
             range: xRange, autorange: false,
-            tick0: 0,
-            dtick: chooseTickStep(span, 40),
-            nticks: span <= 10 ? 20 : 10,
+            tickmode: 'array',
+            tickvals: quarterValues,
+            ticktext: quarterLabels,
+            ticks: '',
+            tickfont: { size: 10, color: '#333' },
           },
           xaxis2: isLongRecord
             ? {
-                title: { text: 'Record time (s)', font: { size: 10 } },
                 side: 'top',
                 overlaying: 'x',
                 anchor: 'y',
                 fixedrange: true,
                 range: [startSec + xRange[0], startSec + xRange[1]],
                 tick0: startSec,
-                dtick: chooseTickStep(span, 8),
+                dtick: 1,
                 nticks: 8,
                 showgrid: false,
                 zeroline: false,
@@ -510,20 +505,23 @@
     display: flex;
     justify-content: flex-end;
     gap: 2px;
-    padding: 0 4px 3px;
+    padding: 0 4px;
     flex-shrink: 0;
     opacity: 0.9;
   }
   .chart-toolbar:hover { opacity: 1; }
   .chart-toolbar button {
-    padding: 2px 7px;
+    padding: 1px 6px;
     border: 1px solid #ccc;
     border-radius: 3px;
     background: white;
     color: #555;
-    font-size: 10px;
+    font-size: 9px;
+    line-height: 1.2;
     cursor: pointer;
   }
   .chart-toolbar button:hover { background: #eef6ff; border-color: #1f77b4; }
   .chart-toolbar button.active { background: #eef6ff; border-color: #1f77b4; color: #1f77b4; font-weight: 600; }
+  .ecg-chart :global(g.xtick text) { font-weight: 700 !important; }
+  .ecg-chart :global(g.x2tick text) { font-weight: 700 !important; }
 </style>
