@@ -67,7 +67,7 @@
     $record = '';
     $leads = [];
     $leadSources = {};
-    $allSources = {};
+    $allSources = [];
     $enabledSources = {};
     $panels = [];
     $reviewTarget = null;

@@ -2,16 +2,17 @@
   import { allSources, leads, enabledSources, annotationsEnabled } from './stores.js';
   import { COLORS, ANNOTATION_LABELS } from './api.js';
 
-  $: leadNames = new Set($leads.map(l => l.toLowerCase()));
-  $: globalSources = $allSources.filter(s => !leadNames.has(s.toLowerCase()));
-  $: hasLeadSources = globalSources.length < $allSources.length;
+  $: leadNames = new Set(($leads || []).map(l => l.toLowerCase()));
+  $: sourceList = Array.isArray($allSources) ? $allSources : [];
+  $: globalSources = sourceList.filter(s => !leadNames.has(s.toLowerCase()));
+  $: hasLeadSources = globalSources.length < sourceList.length;
 
   function toggleSource(source) {
     $enabledSources = { ...$enabledSources, [source]: !($enabledSources[source] ?? true) };
   }
 </script>
 
-{#if $allSources.length}
+{#if sourceList.length}
   <div class="annotation-bar">
     <label class="master" title="Master switch for all annotation overlays">
       <input type="checkbox" bind:checked={$annotationsEnabled}>
