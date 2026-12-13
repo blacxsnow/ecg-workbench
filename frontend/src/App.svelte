@@ -83,32 +83,34 @@
 </script>
 
 <header>
-  <div class="header-meta">
-    <div class="data-dir-line" title={$dataDir || 'No data folder selected'}>
-      📁 {$dataDir || 'No data folder selected'}
-    </div>
-    {#if $workspaceMode === 'viewer'}
-      <div class="nav-hint" title="Quick ◀/▶ record steps clear the current lead panels so rapid stepping stays responsive.">
-        ◀ / ▶ quick steps start with a fresh lead layout
+  <div class="header-top">
+    <div class="brand-line">
+      <h1>ECG Workbench</h1>
+      <div class="data-dir-line" title={$dataDir || 'No data folder selected'}>
+        📁 {$dataDir || 'No data folder selected'}
       </div>
-    {/if}
-  </div>
-  <div class="title-row">
-    <h1>ECG Workbench</h1>
-    {#if $viewOnly}
-      <span class="view-only-badge" title="This server disables Validation and all write actions">View-only</span>
-    {:else if capsReady}
-      <nav class="mode-tabs" aria-label="Workspace mode">
-        <button class="mode-tab" class:active={$workspaceMode === 'viewer'}
-          on:click={() => setMode('viewer')}>Viewer</button>
-        <button class="mode-tab" class:active={$workspaceMode === 'validation'}
-          disabled={$queueAvailable === false}
-          title={$queueAvailable === false ? 'No review queue configured' : 'Queue-driven validation workspace'}
-          on:click={() => setMode('validation')}>
-          Validation{$activeQueue.count ? ` (${$activeQueue.count.toLocaleString()})` : ''}
-        </button>
-      </nav>
-    {/if}
+    </div>
+    <div class="header-right">
+      {#if $workspaceMode === 'viewer'}
+        <div class="nav-hint" title="Quick ◀/▶ record steps clear the current lead panels so rapid stepping stays responsive.">
+          ◀ / ▶ quick steps start with a fresh lead layout
+        </div>
+      {/if}
+      {#if $viewOnly}
+        <span class="view-only-badge" title="This server disables Validation and all write actions">View-only</span>
+      {:else if capsReady}
+        <nav class="mode-tabs" aria-label="Workspace mode">
+          <button class="mode-tab" class:active={$workspaceMode === 'viewer'}
+            on:click={() => setMode('viewer')}>Viewer</button>
+          <button class="mode-tab" class:active={$workspaceMode === 'validation'}
+            disabled={$queueAvailable === false}
+            title={$queueAvailable === false ? 'No review queue configured' : 'Queue-driven validation workspace'}
+            on:click={() => setMode('validation')}>
+            Validation{$activeQueue.count ? ` (${$activeQueue.count.toLocaleString()})` : ''}
+          </button>
+        </nav>
+      {/if}
+    </div>
   </div>
   <Controls resetToken={workspaceReset} />
 </header>
@@ -128,7 +130,7 @@
 
   <div class="panels">
     {#each $panels as p (p.id)}
-      <LeadPanel panelId={p.id} leadName={p.lead} startSegment={p.startSegment ?? 0} />
+      <LeadPanel panelId={p.id} leadName={p.lead} />
     {/each}
   </div>
 
@@ -146,11 +148,22 @@
 
 <style>
   header {
-    background: white; border-radius: 8px; padding: 16px; margin-bottom: 12px;
+    background: white; border-radius: 8px; padding: 12px 16px; margin-bottom: 12px;
     box-shadow: 0 1px 3px rgba(0,0,0,0.1);
   }
-  header h1 { font-size: 18px; margin: 0; color: #1a1a2e; }
-  .title-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+  header h1 { font-size: 18px; margin: 0; color: #1a1a2e; white-space: nowrap; }
+  .header-top {
+    display: flex; justify-content: space-between; align-items: center;
+    gap: 12px; margin-bottom: 8px; flex-wrap: wrap;
+  }
+  .brand-line {
+    display: flex; align-items: baseline; gap: 12px;
+    min-width: 0; flex: 1 1 auto;
+  }
+  .header-right {
+    display: flex; align-items: center; justify-content: flex-end;
+    gap: 10px; flex-wrap: wrap;
+  }
   .mode-tabs { display: inline-flex; background: #eef1f4; border-radius: 6px; padding: 2px; gap: 2px; }
   .view-only-badge {
     font-size: 11px; font-weight: 600; color: #1565c0; background: #e3f2fd;
@@ -162,10 +175,6 @@
   .mode-tab:disabled { color: #aaa; cursor: not-allowed; }
   .mode-tab:not(.active):hover:enabled { color: #1f77b4; }
   .panels { margin-bottom: 8px; }
-  .header-meta {
-    display: flex; justify-content: space-between; align-items: baseline;
-    gap: 12px; margin-bottom: 4px;
-  }
   .data-dir-line {
     font-size: 11px;
     color: #888;

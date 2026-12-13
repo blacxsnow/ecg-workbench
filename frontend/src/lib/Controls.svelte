@@ -5,7 +5,7 @@
     db, record, leads,
     leadSources, allSources, panels, enabledSources,
     keepPanels, autoPopulate, autoLeads, dataDir, showDiagnosis, overviewMode, flags,
-    rendererMode,
+    rendererMode, segmentIndex,
     workspaceMode, viewOnly,
     reviewTarget
   } from './stores.js';
@@ -164,6 +164,7 @@
     $leadSources = {};
     $panels = [];
     $enabledSources = {};
+    $segmentIndex = 0;
     newLead = '';
 
     if (!dbName) return;
@@ -245,6 +246,7 @@
     if (!lead) lead = findLead(available, 'II') || available[0];
     if (!lead) return;
     panelIdCounter++;
+    $segmentIndex = Number(target.segment) || 0;
     $panels = [{
       id: panelIdCounter,
       lead,
@@ -430,6 +432,7 @@
     recQuery = r;
     recOpen = false;
     clearTimeout(recBlurTimer);
+    $segmentIndex = 0;
     tick().then(showRecordTail);
   }
 
@@ -506,6 +509,7 @@
   </div>
 {:else if $workspaceMode === 'viewer'}
   <div class="controls">
+    <div class="controls-row controls-row-primary">
     <div class="ctrl-group db-ctrl">
       <label for="db-select">Database</label>
       <select id="db-select" bind:value={$db}>
@@ -556,6 +560,8 @@
       {/if}
     </div>
 
+    </div>
+    <div class="controls-row controls-row-secondary">
     <div class="ctrl-group lead-ctrl">
       <label for="add-lead-select">Add Lead</label>
       <select id="add-lead-select" bind:value={newLead} on:change={addPanel}>
@@ -597,21 +603,21 @@
       {/if}
     </div>
 
-    <div class="ctrl-group perf-ctrl">
-      <span class="ctrl-label">Performance</span>
-      <label class="toggle" title="Static, downsampled, annotation-free charts. Disables zoom and hover, and avoids creating WebGL contexts while you scan many leads.">
-        <input type="checkbox" bind:checked={$overviewMode}>
-        Fast overview
-      </label>
-    </div>
-
-    <div class="ctrl-group">
+    <div class="ctrl-group renderer-ctrl">
       <span class="ctrl-label">Renderer</span>
       <select bind:value={$rendererMode}
         title="SVG avoids WebGL canvases and white rendering tiles; WebGL is faster for dense traces.">
         <option value="webgl">Plotly WebGL</option>
         <option value="svg">Plotly SVG</option>
       </select>
+    </div>
+
+    <div class="ctrl-group perf-ctrl">
+      <span class="ctrl-label">Performance</span>
+      <label class="toggle" title="Static, downsampled, annotation-free charts. Disables zoom and hover, and avoids creating WebGL contexts while you scan many leads.">
+        <input type="checkbox" bind:checked={$overviewMode}>
+        Fast overview
+      </label>
     </div>
 
     <div class="ctrl-group compare-ctrl nav-ctrl">
@@ -628,6 +634,7 @@
         <input type="checkbox" bind:checked={$showDiagnosis}>
         Show diagnosis
       </label>
+    </div>
     </div>
   </div>
 {/if}
@@ -673,24 +680,24 @@
     background: #f0f0f0; padding: 1px 4px; border-radius: 3px; font-size: 11px;
   }
   .controls {
-    display: grid;
-    grid-template-columns:
-      minmax(170px, 1.1fr) minmax(320px, 1.8fr)
-      minmax(120px, 0.7fr) minmax(140px, 0.8fr);
-    grid-template-areas:
-      "db record lead auto"
-      "perf nav diag diag";
-    gap: 10px 16px;
-    align-items: start;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
     margin-bottom: 8px;
   }
-  .db-ctrl { grid-area: db; }
-  .record-ctrl { grid-area: record; min-width: 0; }
-  .lead-ctrl { grid-area: lead; }
-  .auto-ctrl { grid-area: auto; }
-  .perf-ctrl { grid-area: perf; }
-  .nav-ctrl { grid-area: nav; }
-  .diag-ctrl { grid-area: diag; }
+  .controls-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 10px 16px;
+  }
+  .controls-row-primary { gap: 16px; }
+  .db-ctrl { flex: 0 1 220px; min-width: 170px; }
+  .record-ctrl { flex: 0 0 auto; min-width: 0; }
+  .lead-ctrl { flex: 0 0 170px; }
+  .auto-ctrl { flex: 0 0 150px; }
+  .renderer-ctrl { flex: 0 0 150px; }
+  .perf-ctrl, .nav-ctrl, .diag-ctrl { flex: 0 0 auto; }
   .ctrl-group { display: flex; flex-direction: column; gap: 3px; position: relative; min-width: 0; }
   .ctrl-group label, .ctrl-group .ctrl-label { font-size: 11px; font-weight: 600; color: #666; text-transform: uppercase; letter-spacing: 0.5px; }
   .ctrl-group select, .ctrl-group input:not([type="checkbox"]) {
@@ -706,28 +713,9 @@
   .ctrl-group .rec-search-wrap input {
     flex: 1 1 auto; min-width: 120px; width: 100%;
   }
-  @media (max-width: 1100px) {
-    .controls {
-      grid-template-columns: minmax(160px, 1fr) minmax(280px, 1.6fr);
-      grid-template-areas:
-        "db record"
-        "lead auto"
-        "perf nav"
-        "diag diag";
-    }
-  }
   @media (max-width: 720px) {
-    .controls {
-      grid-template-columns: minmax(0, 1fr);
-      grid-template-areas:
-        "db"
-        "record"
-        "lead"
-        "auto"
-        "perf"
-        "nav"
-        "diag";
-    }
+    .controls-row { align-items: stretch; }
+    .db-ctrl, .lead-ctrl, .auto-ctrl, .renderer-ctrl { flex: 1 1 100%; }
   }
   .rec-position {
     margin-left: 6px;

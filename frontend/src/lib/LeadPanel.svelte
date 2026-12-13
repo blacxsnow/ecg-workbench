@@ -1,19 +1,19 @@
 <script>
   import { onDestroy } from 'svelte';
   import { api } from './api.js';
-  import { db, record, panels } from './stores.js';
+  import { db, record, panels, segmentIndex } from './stores.js';
   import EcgChart from './EcgChart.svelte';
 
   export let panelId;
   export let leadName;
-  export let startSegment = 0;
 
   let segmentData = null;
-  let segIndex = Number(startSegment) || 0;
   let totalSegs = 0;
   let loading = false;
   let error = '';
   let loadedKey = '';
+  let loadedIndex = -1;
+  let sliderValue = 0;
   let requestSeq = 0;
   let panelHeight = 300;
   let resizing = false;
@@ -21,13 +21,17 @@
   let resizeStartH = 0;
 
   $: panelAnnotations = ($panels.find(p => p.id === panelId)?.annotations) !== false;
+  $: sliderValue = $segmentIndex;
 
-  // Reload whenever the database, record, or panel lead changes.
+  // Reload whenever the database, record, lead, or shared segment changes.
   $: {
     const key = `${$db}::${$record}::${leadName}`;
     if (key !== loadedKey) {
       loadedKey = key;
-      segIndex = Number(startSegment) || 0;
+      loadedIndex = $segmentIndex;
+      loadSegment();
+    } else if ($segmentIndex !== loadedIndex) {
+      loadedIndex = $segmentIndex;
       loadSegment();
     }
   }
@@ -46,10 +50,11 @@
     loading = true;
     error = '';
     try {
-      const data = await api.segment($db, $record, leadName, segIndex);
+      const data = await api.segment($db, $record, leadName, $segmentIndex);
       if (seq !== requestSeq) return;
-      if (data.n_segments && segIndex >= data.n_segments) {
-        segIndex = 0;
+      if (data.n_segments && $segmentIndex >= data.n_segments) {
+        loadedIndex = 0;
+        $segmentIndex = 0;
         return loadSegment();
       }
       segmentData = data;
@@ -100,12 +105,18 @@
 
   onDestroy(resizeEnd);
 
+  function setSegment(value) {
+    const next = Number(value);
+    if (!Number.isFinite(next)) return;
+    $segmentIndex = Math.max(0, Math.min(Math.max(0, totalSegs - 1), Math.round(next)));
+  }
+
   function prevSeg() {
-    if (segIndex > 0) { segIndex--; loadSegment(); }
+    if ($segmentIndex > 0) setSegment($segmentIndex - 1);
   }
 
   function nextSeg() {
-    if (segIndex < totalSegs - 1) { segIndex++; loadSegment(); }
+    if ($segmentIndex < totalSegs - 1) setSegment($segmentIndex + 1);
   }
 </script>
 
@@ -114,10 +125,11 @@
     <div class="panel-controls">
       <span class="panel-label">{$db || '—'} : {$record || '—'} : {leadName}</span>
       <div class="segment-nav">
-        <button class="seg-btn" on:click={prevSeg} disabled={segIndex <= 0}>◀</button>
-        <span class="seg-label">{totalSegs > 0 ? `${segIndex + 1} / ${totalSegs}` : '—'}</span>
-        <button class="seg-btn" on:click={nextSeg} disabled={segIndex >= totalSegs - 1}>▶</button>
-        <input class="seg-slider" type="range" bind:value={segIndex} on:change={loadSegment}
+        <button class="seg-btn" on:click={prevSeg} disabled={$segmentIndex <= 0}>◀</button>
+        <span class="seg-label">{totalSegs > 0 ? `${$segmentIndex + 1} / ${totalSegs}` : '—'}</span>
+        <button class="seg-btn" on:click={nextSeg} disabled={$segmentIndex >= totalSegs - 1}>▶</button>
+        <input class="seg-slider" type="range" bind:value={sliderValue}
+          on:change={() => setSegment(sliderValue)}
           min="0" max={Math.max(0, totalSegs - 1)}>
       </div>
     </div>

@@ -80,9 +80,11 @@ a reverse proxy / firewall. The default remains `127.0.0.1`.
 
 ### Chart controls
 
-- **Renderer** selects `Plotly WebGL` (fast default) or `Plotly SVG` (no WebGL contexts; use it if white rendering tiles appear).
+- **Renderer** selects `Plotly SVG` (default; no WebGL contexts) or `Plotly WebGL` (faster for dense traces, but can show rendering tiles). The choice is remembered.
 - **Ctrl + mouse wheel** zooms around the cursor. A normal wheel scrolls the page.
 - The panel toolbar provides **Zoom**, **Pan** and **Reset**; double-clicking the plot also resets the axes.
+- Segment controls are linked across panels: stepping or sliding in one panel moves all panels.
+- Records longer than one 10 s segment show a second **Record time (s)** axis at the top with absolute time from the start of the record; the bottom axis remains segment-relative.
 - The lower-edge grip on each panel resizes its height; double-click the grip to reset.
 - The **📖 Docs** button in the bottom-right corner opens the in-app usage guide.
 

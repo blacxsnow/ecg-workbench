@@ -13,6 +13,13 @@
   let renderedMode = '';
   let dragMode = 'zoom';
   let wheelAttached = false;
+  let relayoutAttached = false;
+  let topAxisActive = false;
+  let topAxisOffset = 0;
+  let syncingTopAxis = false;
+  let rangeKey = '';
+  let savedXRange = null;
+  let savedYRange = null;
 
   const SYMBOL_LABELS = {
     'N': 'Normal Beat', 'V': 'PVC', 'A': 'APC',
@@ -43,6 +50,7 @@
     if (resizeFrame) cancelAnimationFrame(resizeFrame);
     if (resizeObserver) resizeObserver.disconnect();
     if (chartEl) chartEl.removeEventListener('wheel', onWheelZoom);
+    removeRelayoutListener();
     if (chartEl && chartEl._fullLayout) Plotly.purge(chartEl);
   });
 
@@ -118,6 +126,44 @@
     wheelAttached = true;
   }
 
+  function attachRelayoutListener() {
+    if (!chartEl || relayoutAttached) return;
+    chartEl.on('plotly_relayout', onRelayout);
+    relayoutAttached = true;
+  }
+
+  function removeRelayoutListener() {
+    if (chartEl && relayoutAttached) {
+      chartEl.removeListener('plotly_relayout', onRelayout);
+    }
+    relayoutAttached = false;
+  }
+
+  function onRelayout(event) {
+    if (!topAxisActive || syncingTopAxis || !chartEl || !chartEl._fullLayout) return;
+    const xa = chartEl._fullLayout.xaxis;
+    const xb = chartEl._fullLayout.xaxis2;
+    if (!xa || !xb || !xa.range) return;
+
+    const keys = Object.keys(event || {});
+    const xChanged = keys.some(k => k.startsWith('xaxis.range') || k === 'xaxis.autorange');
+    if (!xChanged) return;
+
+    const target = [topAxisOffset + xa.range[0], topAxisOffset + xa.range[1]];
+    savedXRange = xa.range.slice();
+    const ya = chartEl._fullLayout.yaxis;
+    if (ya && ya.range) savedYRange = ya.range.slice();
+
+    const current = xb.range;
+    if (current && Math.abs(current[0] - target[0]) < 1e-9 && Math.abs(current[1] - target[1]) < 1e-9) {
+      return;
+    }
+
+    syncingTopAxis = true;
+    Promise.resolve(Plotly.relayout(chartEl, { 'xaxis2.range': target }))
+      .finally(() => { syncingTopAxis = false; });
+  }
+
   function onWheelZoom(event) {
     if (!event.ctrlKey || !chartEl || !chartEl._fullLayout || $overviewMode) return;
     event.preventDefault();
@@ -159,7 +205,13 @@
     if (!chartEl) return;
     const useSvg = overview || renderer === 'svg';
     const mode = `${overview ? 'overview' : 'detail'}:${useSvg ? 'svg' : 'gl'}`;
-    if (renderedMode && renderedMode !== mode) Plotly.purge(chartEl);
+    if (renderedMode && renderedMode !== mode) {
+      removeRelayoutListener();
+      Plotly.purge(chartEl);
+      rangeKey = '';
+      savedXRange = null;
+      savedYRange = null;
+    }
     renderedMode = mode;
 
     colorMap = {};
@@ -167,6 +219,25 @@
     const units = d.units || 'amplitude';
     const traceType = useSvg ? 'scatter' : 'scattergl';
     const traces = [];
+
+    const fs = Number(d.fs) || 1;
+    const startSample = Number(d.segment_start) || 0;
+    const endSample = Number(d.segment_end) || (startSample + (Array.isArray(d.signal) ? d.signal.length : 0));
+    const startSec = startSample / fs;
+    const endSec = endSample / fs;
+    const span = Math.max(0.001, endSec - startSec);
+    const isLongRecord = !overview && (Number(d.n_segments) > 1 || span > 10.5);
+    topAxisActive = isLongRecord;
+    topAxisOffset = startSec;
+    const nextRangeKey = `${startSample}:${span}:${isLongRecord ? 1 : 0}`;
+    const applyRange = nextRangeKey !== rangeKey;
+    rangeKey = nextRangeKey;
+    if (applyRange) {
+      savedXRange = [0, span];
+      savedYRange = null;
+    }
+    const xRange = savedXRange || [0, span];
+    const yRange = savedYRange;
 
     if (overview) {
       const width = chartEl.clientWidth || 900;
@@ -233,6 +304,23 @@
       }
     }
 
+    if (isLongRecord) {
+      // A zero-opacity trace forces Plotly to instantiate the overlaying top
+      // record-time axis; otherwise unused xaxis2 definitions are pruned.
+      traces.push({
+        x: [startSec, endSec],
+        y: [0, 0],
+        type: 'scatter',
+        mode: 'lines',
+        line: { width: 0, color: 'rgba(0,0,0,0)' },
+        xaxis: 'x2',
+        yaxis: 'y',
+        showlegend: false,
+        hoverinfo: 'skip',
+        opacity: 0,
+      });
+    }
+
     const layout = overview
       ? {
           dragmode: false,
@@ -246,6 +334,7 @@
             title: '', zeroline: true, zerolinecolor: '#dcdcdc', zerolinewidth: 1,
             showgrid: false, showline: false, tickfont: { size: 9 }, nticks: 3,
           },
+          xaxis2: { visible: false },
           showlegend: false,
           plot_bgcolor: 'white',
           paper_bgcolor: 'white',
@@ -253,9 +342,35 @@
       : {
           dragmode: dragMode,
           hovermode: 'closest',
-          margin: { t: 5, r: 10, b: 30, l: 50 },
-          xaxis: { title: 'Time (s)', zeroline: false, showgrid: true, gridcolor: '#eee' },
-          yaxis: { title: units === 'amplitude' ? 'Amplitude' : `Amplitude (${units})`, zeroline: true, zerolinecolor: '#cccccc', zerolinewidth: 1, showgrid: true, gridcolor: '#eee' },
+          uirevision: `seg:${startSample}`,
+          margin: { t: isLongRecord ? 38 : 5, r: 10, b: 30, l: 50 },
+          xaxis: {
+            title: 'Time (s)', zeroline: false, showgrid: true, gridcolor: '#eee',
+            range: xRange, autorange: false,
+            nticks: span <= 10 ? 20 : 10,
+          },
+          xaxis2: isLongRecord
+            ? {
+                title: { text: 'Record time (s)', font: { size: 10 } },
+                side: 'top',
+                overlaying: 'x',
+                anchor: 'y',
+                fixedrange: true,
+                range: [startSec + xRange[0], startSec + xRange[1]],
+                nticks: 8,
+                showgrid: false,
+                zeroline: false,
+                showline: true,
+                linecolor: '#ddd',
+                tickfont: { size: 9 },
+              }
+            : { visible: false },
+          yaxis: {
+            title: units === 'amplitude' ? 'Amplitude' : `Amplitude (${units})`,
+            zeroline: true, zerolinecolor: '#cccccc', zerolinewidth: 1,
+            showgrid: true, gridcolor: '#eee',
+            ...(yRange ? { range: yRange, autorange: false } : {}),
+          },
           showlegend: true,
           legend: { orientation: 'v', x: 1.02, y: 1, font: { size: 11 } },
           plot_bgcolor: '#fafafa',
@@ -278,6 +393,7 @@
       Plotly.react(chartEl, traces, layout, config);
     }
     attachWheelZoom();
+    attachRelayoutListener();
     attachResizeObserver();
   }
 
@@ -287,7 +403,6 @@
 </script>
 
 <div class="chart-wrap">
-  <div bind:this={chartEl} class="ecg-chart"></div>
   {#if !$overviewMode}
     <div class="chart-toolbar">
       <button class:active={dragMode === 'zoom'} on:click={() => setDragMode('zoom')}
@@ -297,6 +412,7 @@
       <button on:click={resetAxes} title="Reset axes">Reset</button>
     </div>
   {/if}
+  <div bind:this={chartEl} class="ecg-chart"></div>
 </div>
 
 <style>
@@ -305,21 +421,22 @@
     flex: 1;
     min-height: 0;
     display: flex;
+    flex-direction: column;
   }
   .ecg-chart {
     flex: 1;
-    min-height: 200px;
+    min-height: 160px;
     background: white;
     border-radius: 4px;
     overflow: hidden;
   }
   .chart-toolbar {
-    position: absolute;
-    top: 6px;
-    right: 8px;
     display: flex;
+    justify-content: flex-end;
     gap: 2px;
-    opacity: 0.82;
+    padding: 0 4px 3px;
+    flex-shrink: 0;
+    opacity: 0.9;
   }
   .chart-toolbar:hover { opacity: 1; }
   .chart-toolbar button {

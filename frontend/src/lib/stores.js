@@ -9,8 +9,22 @@ export const showDiagnosis = writable(false);
 // SVG renderer (no WebGL context) for quick scanning across many panels.
 export const overviewMode = writable(false);
 
-// Chart renderer: 'webgl' keeps Plotly scattergl; 'svg' avoids WebGL entirely.
-export const rendererMode = writable('webgl');
+// Chart renderer: 'svg' avoids WebGL artifacts and is the persisted default;
+// 'webgl' remains available for dense traces.
+function _initialRenderer() {
+  try {
+    const saved = window.localStorage.getItem('ecg-workbench-renderer');
+    if (saved === 'svg' || saved === 'webgl') return saved;
+  } catch (e) {}
+  return 'svg';
+}
+export const rendererMode = writable(_initialRenderer());
+rendererMode.subscribe((value) => {
+  try { window.localStorage.setItem('ecg-workbench-renderer', value); } catch (e) {}
+});
+
+// Shared segment position so every lead panel shows the same 10 s window.
+export const segmentIndex = writable(0);
 
 // Master annotation switch; per-panel switches are stored on panel objects.
 export const annotationsEnabled = writable(true);

@@ -43,6 +43,8 @@
       <h3>Segments</h3>
       <ul>
         <li>Each panel shows one 10-second segment. Use the ◀/▶ buttons or the slider in the panel header.</li>
+        <li>The segment position is linked across all panels: moving the slider or stepping in one panel moves every panel.</li>
+        <li>For records longer than one segment, the top axis shows absolute record time (seconds from the start of the record); the bottom axis remains time within the segment.</li>
         <li>Segment lengths come from the dataset sampling rate; high-rate recordings can be switched to SVG rendering for smoother interaction.</li>
       </ul>
 
@@ -64,8 +66,9 @@
 
       <h3>Renderer</h3>
       <ul>
-        <li><strong>Plotly WebGL</strong> is the fast default for dense traces.</li>
-        <li><strong>Plotly SVG</strong> avoids WebGL canvases. Use it if you see white or unpainted rectangles, or if GPU memory is under pressure.</li>
+        <li><strong>Plotly SVG</strong> is the default and avoids WebGL canvases. Use it if you see white or unpainted rectangles or if GPU memory is under pressure.</li>
+        <li><strong>Plotly WebGL</strong> is faster for very dense traces but uses WebGL contexts and can show rendering artifacts.</li>
+        <li>Your renderer choice is remembered across reloads.</li>
         <li><strong>Fast overview</strong> renders a static, downsampled, annotation-free view with no WebGL, intended for scanning many leads.</li>
       </ul>
 
